@@ -4,8 +4,9 @@ import { useCallback, useEffect, useRef, useState, type RefObject } from "react"
 import Install, { useOffline } from "@/components/Install";
 import { arrivalLine, questions } from "@/data/quiz";
 import { Ambience } from "@/lib/ambience";
-import { featuresFor, Land, paintGrain } from "@/lib/land";
+import { Land, paintGrain } from "@/lib/land";
 import { decodeAnswers, getNatureResult } from "@/lib/personality";
+import { soundsFor } from "@/lib/sounds";
 import { th } from "@/lib/thai";
 import type { NatureResult } from "@/types/quiz";
 
@@ -44,6 +45,16 @@ const save = (code: string) => {
     /* private mode: nothing to keep */
   }
 };
+
+/** Breaks lines only between phrases, never inside one. */
+const Phrases = ({ children }: { children: string }) =>
+  th(children)
+    .split(" ")
+    .map((phrase, index) => (
+      <span key={index} className="phrase">
+        {phrase}{" "}
+      </span>
+    ));
 
 export default function Journey({ shared }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -131,7 +142,9 @@ export default function Journey({ shared }: Props) {
             <h1 className="name" tabIndex={-1}>
               โลกข้างใน
             </h1>
-            <p className="sub">วันนี้เป็นยังไงบ้าง ไม่ต้องตอบตอนนี้ก็ได้ เดินเล่นด้วยกันสักห้าก้าว แล้วมาดูว่าข้างในของคุณเป็นโลกแบบไหน</p>
+            <p className="sub">
+              <Phrases>วันนี้เป็นยังไงบ้าง ไม่ต้องตอบตอนนี้ก็ได้ เดินเล่นด้วยกันสักห้าก้าว แล้วมาดูว่าข้างในของคุณเป็นโลกแบบไหน</Phrases>
+            </p>
             <div className="foot">
               <div className="row">
                 <button className="go" onClick={() => go("")}>
@@ -151,10 +164,13 @@ export default function Journey({ shared }: Props) {
 
         {phase === "ask" && question && (
           <>
+            <p className="chapter">{question.chapter}</p>
             <h1 className="ask" tabIndex={-1}>
-              {th(question.title)}
+              <Phrases>{question.title}</Phrases>
             </h1>
-            <p className="sub">{th(question.prompt)}</p>
+            <p className="sub">
+              <Phrases>{question.prompt}</Phrases>
+            </p>
             <div className="foot choices">
               {question.choices.map((choice, index) => (
                 <button key={choice.id} onClick={() => go(`${code}${index}`, "reply")}>
@@ -174,20 +190,24 @@ export default function Journey({ shared }: Props) {
         {(phase === "reply" || phase === "arrive") && (
           <button className="line" onClick={advance}>
             <span role="status">
-              {th(phase === "reply" ? (answers[answers.length - 1]?.reply ?? "") : arrivalLine)}
+              <Phrases>{phase === "reply" ? (answers[answers.length - 1]?.reply ?? "") : arrivalLine}</Phrases>
             </span>
           </button>
         )}
 
         {phase === "result" && result && (
           <>
-            {shared && <p className="from">มีคนอยากให้คุณแวะมาพักที่นี่</p>}
+            {shared ? <p className="from">มีคนอยากให้คุณแวะมาพักที่นี่</p> : <p className="chapter">ถึงปลายทาง</p>}
             <h1 className="world" tabIndex={-1}>
               {result.worldName}
             </h1>
-            <p className="sub">{th(result.quote)}</p>
+            <p className="sub">
+              <Phrases>{result.quote}</Phrases>
+            </p>
             <div className="foot">
-              <p className="comfort">{th(result.comfort)}</p>
+              <p className="comfort">
+                <Phrases>{result.comfort}</Phrases>
+              </p>
               <div className="row">
                 <button className="go" onClick={() => setPhase("rest")}>
                   นั่งพักที่นี่
@@ -210,6 +230,16 @@ export default function Journey({ shared }: Props) {
       {phase === "result" && result && (
         <section className="more" style={{ background: land.current?.groundColour }}>
           <div>
+            {answers.length === 5 && (
+              <>
+                <h2>{shared ? "โลกนี้ก่อตัวจาก" : "โลกนี้ก่อตัวจากสิ่งที่คุณเลือก"}</h2>
+                <ul>
+                  {answers.map((answer) => (
+                    <li key={answer.id}>{th(answer.text)}</li>
+                  ))}
+                </ul>
+              </>
+            )}
             <h2>ที่นี่เห็นอะไรในตัวคุณ</h2>
             <p>{th(result.seen)}</p>
             <h2>สิ่งดี ๆ ที่อยู่กับคุณมาตลอด</h2>
@@ -222,16 +252,6 @@ export default function Journey({ shared }: Props) {
             <p>{th(result.untold)}</p>
             <h2>ก้าวเล็ก ๆ สำหรับวันนี้</h2>
             <p>{th(result.smallStep)} ถ้ายังไม่ไหว ไว้วันอื่นก็ได้</p>
-            {answers.length === 5 && (
-              <>
-                <h2>{shared ? "โลกนี้ก่อตัวจาก" : "โลกนี้ก่อตัวจากสิ่งที่คุณเลือก"}</h2>
-                <ul>
-                  {answers.map((answer) => (
-                    <li key={answer.id}>{th(answer.text)}</li>
-                  ))}
-                </ul>
-              </>
-            )}
             {!shared && <Install />}
             <p className="care">
               ถ้าช่วงนี้หนักเกินกว่าจะอยู่กับมันคนเดียว มีคนพร้อมฟังคุณที่สายด่วนสุขภาพจิต <a href="tel:1323">1323</a> โทรฟรี ตลอด 24 ชั่วโมง
@@ -305,12 +325,13 @@ function useLand(
       const foot = main.current?.querySelector<HTMLElement>(".foot");
       if (!height) return;
       if (!foot) {
-        scene.frontTo = 0.615;
+        // Nothing to read down there, so let the land fill the screen.
+        scene.frontTo = 0.76;
         return;
       }
       const unit = Math.min(width, 620, height * 0.75) / 375;
       const top = foot.getBoundingClientRect().top + scrollY;
-      scene.frontTo = Math.max(0.36, Math.min(0.615, (top - 24 * unit) / height));
+      scene.frontTo = Math.max(0.36, Math.min(0.74, (top - 24 * unit) / height));
     };
     const loop = (now: number) => {
       frame = requestAnimationFrame(loop);
@@ -346,15 +367,17 @@ function useAmbience(ids: string[], world: NatureResult["id"] | undefined) {
   const key = ids.join();
   useEffect(() => {
     player.current ??= new Ambience();
-    player.current.set(featuresFor(key ? key.split(",") : [], world));
+    player.current.set(soundsFor(key ? key.split(",") : [], world));
   }, [key, world]);
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    const wake = () => document.visibilityState === "visible" && player.current?.wake();
+    document.addEventListener("visibilitychange", wake);
+    return () => {
+      document.removeEventListener("visibilitychange", wake);
       player.current?.dispose();
       player.current = null;
-    },
-    []
-  );
+    };
+  }, []);
   const toggle = () => {
     if (on) player.current?.stop();
     else void player.current?.start();

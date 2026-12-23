@@ -7,19 +7,19 @@ import { siteDescription, siteName, siteUrl } from "@/lib/site";
 import { wrapThai } from "@/lib/thai";
 import type { NatureWorldId } from "@/types/quiz";
 
-const FAMILY = '"Maitree Thai", "Maitree Latin"';
+const FAMILY = '"Trirong Thai", "Trirong Latin"';
 const INK = "#fbf7ec";
 let grain: Canvas | null = null;
 
 function prepare() {
   if (grain) return grain;
-  const files = path.join(process.cwd(), "node_modules/@fontsource/maitree/files");
-  for (const weight of [300, 400]) {
+  const files = path.join(process.cwd(), "node_modules/@fontsource/trirong/files");
+  for (const weight of [400, 500]) {
     for (const [subset, family] of [
-      ["thai", "Maitree Thai"],
-      ["latin", "Maitree Latin"]
+      ["thai", "Trirong Thai"],
+      ["latin", "Trirong Latin"]
     ]) {
-      const file = path.join(files, `maitree-${subset}-${weight}-normal.woff2`);
+      const file = path.join(files, `trirong-${subset}-${weight}-normal.woff2`);
       if (!GlobalFonts.registerFromPath(file, family)) throw new Error(`Font not loaded: ${file}`);
     }
   }
@@ -49,7 +49,7 @@ export function renderShareImage(world: NatureWorldId | null, shape: Shape, code
   const land = new Land();
   land.grain = prepare() as unknown as CanvasImageSource;
   land.still = true;
-  land.frontTo = shape === "story" ? 0.64 : 0.8;
+  land.frontTo = shape === "story" ? 0.69 : 0.8;
   if (world) land.set(answersFor(world, code) ?? ["shelter-cabin"], world);
   else land.set(["awakening-forest", "crossroad-light", "shelter-cabin", "tired-stars"]);
   land.snap();
@@ -72,14 +72,14 @@ export function renderShareImage(world: NatureWorldId | null, shape: Shape, code
 
   const result = world && results[world];
   if (shape === "link") {
-    const next = write(result ? result.worldName : siteName, 66, result ? 38 : 50, 300, 1.4, W - left * 2);
+    const next = write(result ? result.worldName : siteName, 66, result ? 38 : 50, 400, 1.4, W - left * 2);
     write(result ? result.quote : siteDescription, next - 8, 19, 400, 1.65, W * 0.72);
     return canvas.toBuffer("image/jpeg", 90);
   }
   const name = result ? result.worldName : siteName;
-  context.font = `300 37px ${FAMILY}`;
+  context.font = `400 37px ${FAMILY}`;
   const nameSize = Math.min(37, Math.floor((37 * (W - left * 2)) / context.measureText(name).width));
-  const next = write(name, 84, nameSize, 300, 1.4, W - left * 2);
+  const next = write(name, 84, nameSize, 400, 1.4, W - left * 2);
   write(result ? result.quote : siteDescription, next - 8, 17.5, 400, 1.75, W - left * 2);
   if (result) write(result.comfort, H * 0.795, 16.5, 400, 1.75, W - left * 2);
   context.globalAlpha = 0.75;

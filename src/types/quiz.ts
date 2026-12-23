@@ -21,6 +21,7 @@ export type AnswerChoice = {
 
 export type JourneyQuestion = {
   id: string;
+  chapter: string;
   title: string;
   prompt: string;
   choices: AnswerChoice[];

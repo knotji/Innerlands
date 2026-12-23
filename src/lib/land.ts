@@ -80,6 +80,30 @@ const PALETTE = Object.fromEntries(
   }).map(([name, colours]: [string, string[]]) => [name, colours.map(hex)])
 ) as Record<string, Palette>;
 
+// The walk takes one day. The questions already speak of morning, dusk and night, so the sky keeps up with them.
+const DAY: Palette[] = [
+  ["#33475c", "#8b8796", "#f3c6a0", "#1c2a2a"],
+  ["#3c6b7e", "#93b7b3", "#fbe0ae", "#20362b"],
+  ["#2f6685", "#7ba6b3", "#ecebcb", "#1f3d30"],
+  ["#374c6b", "#b9837a", "#ffc987", "#2a2a2a"],
+  ["#1a2148", "#5f4c7e", "#e8937f", "#141828"]
+].map((colours) => colours.map(hex));
+// Across, height above the horizon, and strength of the sun at each of those times.
+const SUN = [
+  [0.2, -4, 0.45],
+  [0.24, 58, 0.9],
+  [0.5, 112, 0.8],
+  [0.76, 30, 1],
+  [0.86, -14, 0.5]
+];
+const AT_REST = [0.7, 34, 1];
+const PLACE: Record<string, string> = {
+  "awakening-forest": "mist-forest",
+  "awakening-meadow": "morning-meadow",
+  "awakening-sea": "clouded-sea",
+  "awakening-mountain": "mountain-wind"
+};
+
 // What each world is made of on arrival. The shelter always comes from the traveller's own answer.
 const WORLD: Record<NatureWorldId, Features> = {
   "mist-forest": { forest: 1, mist: 1 },
@@ -167,7 +191,10 @@ function paletteFor(choiceIds: string[], world?: NatureWorldId): Palette {
   const sky = PALETTE[SKY[choiceIds.find((id) => id in SKY) ?? ""]];
   const own = world && PALETTE[world];
   if (own && sky) return own.map((colour, i) => mix(colour, sky[i], OWN_LIGHT.includes(world) ? 0.1 : 0.42));
-  return own ?? sky ?? PALETTE.dawn;
+  if (own || sky) return (own ?? sky)!;
+  const now = DAY[Math.min(choiceIds.length, DAY.length - 1)];
+  const place = PALETTE[PLACE[choiceIds[0]] ?? ""];
+  return place ? now.map((colour, i) => mix(colour, place[i], i === 3 ? 0.4 : 0.22)) : now;
 }
 
 /** Fills RGBA pixels with film grain. */
@@ -190,12 +217,20 @@ export class Land {
   private to: Features = {};
   private palette = PALETTE.dawn;
   private paletteTo = PALETTE.dawn;
+  private sun = SUN[0];
+  private sunTo = SUN[0];
+  private dark = 0.3;
+  private darkTo = 0.3;
   private walk = 0.16;
   private walkTo = 0.16;
 
   set(choiceIds: string[], world?: NatureWorldId) {
     this.to = featuresFor(choiceIds, world);
     this.paletteTo = paletteFor(choiceIds, world);
+    const walking = !world && choiceIds.length < SUN.length && !choiceIds.some((id) => id in SKY);
+    this.sunTo = walking ? SUN[choiceIds.length] : AT_REST;
+    this.darkTo = walking ? [0.3, 0, 0, 0.35, 0.85][choiceIds.length] : this.to.sun ? 0.1 : 1;
+    if (walking) this.to.sun = Math.max(this.to.sun ?? 0, this.sunTo[2]);
     this.walkTo = world ? 0.585 : 0.16 + choiceIds.length * 0.085;
   }
 
@@ -203,6 +238,8 @@ export class Land {
   snap() {
     this.now = { ...this.to };
     this.palette = this.paletteTo;
+    this.sun = this.sunTo;
+    this.dark = this.darkTo;
     this.walk = this.walkTo;
     this.front = this.frontTo;
   }
@@ -219,8 +256,120 @@ export class Land {
       this.now[name] = from + ((this.to[name] ?? 0) - from) * k;
     }
     this.palette = this.palette.map((colour, i) => mix(colour, this.paletteTo[i], k));
+    this.sun = this.sun.map((value, i) => value + (this.sunTo[i] - value) * k);
+    this.dark += (this.darkTo - this.dark) * k;
     this.walk += (this.walkTo - this.walk) * (this.still ? 1 : k * 0.7);
     this.front += (this.frontTo - this.front) * k;
+  }
+
+  /** What stands right beside the viewer: dark and large, thick at the sides, so the middle stays open. */
+  private close(x: Ctx, W: number, H: number, T: number, u: number) {
+    const S = (k: Feature) => this.now[k] ?? 0,
+      near = this.palette[3],
+      dark = css(mix(near, [0, 0, 0], 0.55)),
+      wood = Math.max(0, Math.max(S("forest"), S("jungle")) * 2 - 1),
+      stone = Math.max(S("mountain") * 0.8, S("volcano"), S("cave"), S("ice") * 0.7),
+      grass = 1 - 0.65 * Math.max(stone, S("dunes"));
+    x.fillStyle = dark;
+    if (wood > 0.02)
+      for (const [at, wide, lean] of [
+        [-0.01, 15, 5],
+        [1.0, 19, -7]
+      ]) {
+        const cx = W * at + (at < 0.5 ? -1 : 1) * 60 * u * (1 - wood);
+        x.beginPath();
+        x.moveTo(cx - wide * u, H);
+        x.quadraticCurveTo(cx - wide * 0.6 * u, H * 0.6, cx + (lean - wide * 0.45) * u, -4);
+        x.lineTo(cx + (lean + wide * 0.45) * u, -4);
+        x.quadraticCurveTo(cx + wide * 0.6 * u, H * 0.6, cx + wide * u, H);
+        x.fill();
+        const inward = at < 0.5 ? 1 : -1,
+          sway = (n: number) => Math.sin(T * 0.6 + n * 1.3 + at * 4) * 2.4 * u;
+        if (S("forest") >= S("jungle"))
+          // Pine boughs: one hanging arm each, ragged underneath.
+          for (let b = 0; b < 4; b++) {
+            const y = H * (0.27 + b * 0.085 + rnd(b + at * 9 + 3) * 0.03),
+              long = (44 + rnd(b + at * 5) * 34) * u * wood,
+              dip = 8 * u + sway(b),
+              arm = (p: number) => y + dip * p * p;
+            x.beginPath();
+            x.moveTo(cx, y - 3 * u);
+            // Short needles on both sides, all pointing to the tip.
+            for (const under of [-1, 1])
+              for (let k = 0; k <= 12; k++) {
+                const p = (under < 0 ? k : 12 - k) / 12,
+                  full = Math.sin(Math.min(1, p * 1.5 + 0.35) * Math.PI) * 0.6 + 0.4,
+                  out = under * (under < 0 ? 6 : 10) * full * u;
+                x.lineTo(cx + inward * long * p, arm(p) + under * 1.4 * u);
+                x.lineTo(cx + inward * (long * p + 8 * u), arm(p) + out);
+              }
+            x.fill();
+          }
+        else
+          // Broad leaves leaning in from the side.
+          for (let b = 0; b < 6; b++) {
+            const y = H * (0.24 + b * 0.07 + rnd(b + at * 9 + 3) * 0.03),
+              long = (46 + rnd(b + at * 5 + 2) * 34) * u * wood,
+              turn = 0.15 + rnd(b + at * 3) * 0.75 + sway(b) / (60 * u),
+              tx = cx + inward * long * Math.cos(turn),
+              ty = y + long * Math.sin(turn),
+              px = -Math.sin(turn) * long * 0.3 * inward,
+              py = Math.cos(turn) * long * 0.3,
+              mx = cx + inward * long * 0.42 * Math.cos(turn),
+              my = y + long * 0.42 * Math.sin(turn);
+            x.beginPath();
+            x.moveTo(cx, y);
+            x.quadraticCurveTo(mx - px * 1.2, my - py * 1.2, tx, ty);
+            x.quadraticCurveTo(mx + px, my + py, cx, y);
+            x.fill();
+          }
+      }
+    if (stone > 0.02)
+      for (let i = 0; i < 7; i++) {
+        const left = i % 2 === 0,
+          far = Math.floor(i / 2) * 0.085,
+          cx = W * (left ? far - 0.01 : 1.01 - far),
+          h = (92 - i * 11 + rnd(i + 4) * 22) * u * stone,
+          w = (38 + rnd(i + 7) * 22) * u;
+        x.beginPath();
+        x.moveTo(cx - w, H + 2);
+        x.lineTo(cx - w * 0.62, H - h * 0.58);
+        x.lineTo(cx - w * 0.1, H - h);
+        x.lineTo(cx + w * 0.42, H - h * 0.72);
+        x.lineTo(cx + w, H + 2);
+        x.fill();
+      }
+    x.strokeStyle = dark;
+    x.lineCap = "round";
+    for (let i = 0; i < 120; i++) {
+      const r = rnd(i + 610),
+        side = i % 2 ? r * r * 0.5 : 1 - r * r * 0.5,
+        edge = Math.abs(side - 0.5) * 2,
+        h = (16 + 96 * edge ** 2.4 * (0.5 + 0.5 * rnd(i + 640))) * u * grass,
+        gx = side * W,
+        bend = ((side < 0.5 ? 1 : -1) * (5 + rnd(i + 660) * 16) + Math.sin(T * 0.9 + i) * 3) * u;
+      x.lineWidth = (1.1 + edge * 1.7) * u;
+      x.beginPath();
+      x.moveTo(gx, H + 2);
+      x.quadraticCurveTo(gx, H - h * 0.6, gx + bend, H - h);
+      x.stroke();
+    }
+    x.lineCap = "butt";
+    // Fireflies come out as it gets dark, and keep to the sides, away from the words.
+    const lit = this.dark * (1 - Math.max(S("ice"), S("rain") * 0.8, S("cave")));
+    if (lit > 0.05)
+      for (let i = 0; i < 12; i++) {
+        const side = rnd(i + 710) * 0.2,
+          px = (i % 2 ? side : 1 - side) * W + Math.sin(T * 0.35 + i * 2) * 12 * u,
+          py = H * (this.front + 0.06 + rnd(i + 730) * (0.9 - this.front)) + Math.cos(T * 0.28 + i) * 9 * u,
+          a = lit * (0.35 + 0.65 * Math.max(0, Math.sin(T * 0.8 + i * 1.7 + 1))),
+          q = x.createRadialGradient(px, py, 0, px, py, 7 * u);
+        q.addColorStop(0, `rgba(255,222,140,${a})`);
+        q.addColorStop(0.25, `rgba(255,205,128,${a * 0.45})`);
+        q.addColorStop(1, "rgba(255,205,128,0)");
+        x.fillStyle = q;
+        x.fillRect(px - 7 * u, py - 7 * u, 14 * u, 14 * u);
+      }
   }
 
   draw(x: Ctx, W: number, H: number, time: number) {
@@ -265,17 +414,20 @@ export class Land {
         x.fill();
       }
     if (S("moon") > 0.02) {
-      glow(W * 0.8, hy - H * 0.16, 90 * u, [240, 236, 220], 0.28 * S("moon"));
-      x.fillStyle = `rgba(244,240,226,${S("moon") * 0.92})`;
+      glow(W * 0.8, hy - H * 0.16, 90 * u, [240, 236, 220], 0.28 * S("moon") * this.dark);
+      x.fillStyle = `rgba(244,240,226,${S("moon") * (0.4 + 0.52 * this.dark)})`;
       x.beginPath();
       x.arc(W * 0.8, hy - H * 0.16, 11 * u, 0, 7);
       x.fill();
     }
     if (S("sun") > 0.02) {
-      glow(W * 0.7, hy - 34 * u, 230 * u, [255, 226, 160], 0.75 * S("sun"));
+      const [across, height] = this.sun,
+        // Never behind the words, which take the top third on short screens.
+        sunY = Math.max(hy - height * u, Math.min(hy, H * 0.33 + 19 * u));
+      glow(W * across, sunY, 230 * u, [255, 226, 160], 0.75 * S("sun"));
       x.fillStyle = `rgba(255,244,214,${S("sun")})`;
       x.beginPath();
-      x.arc(W * 0.7, hy - 34 * u, 19 * u, 0, 7);
+      x.arc(W * across, sunY, 19 * u, 0, 7);
       x.fill();
     }
     const bands = (n: number, y0: number, y1: number, c: Rgb, a: number, sp: number) => {
@@ -425,7 +577,7 @@ export class Land {
       const gl = Math.max(S("sun"), S("volcano"));
       if (gl > 0.02)
         glow(
-          W * (S("volcano") > 0.5 ? 0.36 : 0.7),
+          W * (S("volcano") > 0.5 ? 0.36 : this.sun[0]),
           y0 + 26 * u,
           130 * u,
           S("volcano") > 0.5 ? [255, 122, 56] : [255, 232, 180],
@@ -622,18 +774,20 @@ export class Land {
       bands(8, hy - 20 * u, H * (F0 + 0.045), mix(hor, [255, 255, 255], 0.2), 0.42 * S("mist"), 1.4);
     trees(11, frontY, 92, tone(0.84), 200, true);
     shape(frontY, tone(0.88));
-    if (S("path") > 0.02) {
-      const a = S("path");
+    // The way here starts at the viewer's own feet.
+    if (S("cave") < 0.5) {
+      const side = (p: number, s: number) =>
+        x.lineTo(
+          W * (0.6 - 0.2 * p + 0.06 * Math.sin(p * 5.4)) + s * (1.5 + p * p * 46) * u,
+          frontY(W * 0.6) + 2 * u + p * (H * (1 - F0) + 10 * u)
+        );
       x.beginPath();
-      for (let p = 0; p <= 1; p += 0.05) {
-        const y = H * (F0 - 0.005) + p * H * 0.16;
-        x.lineTo(W * (0.6 - 0.22 * p + 0.05 * Math.sin(p * 6)) - (2 + p * 22) * u, y);
-      }
-      for (let p = 1; p >= 0; p -= 0.05) {
-        const y = H * (F0 - 0.005) + p * H * 0.16;
-        x.lineTo(W * (0.6 - 0.22 * p + 0.05 * Math.sin(p * 6)) + (2 + p * 22) * u, y);
-      }
-      x.fillStyle = css(hor, 0.24 * a);
+      for (let p = 0; p <= 1.001; p += 0.04) side(p, -1);
+      for (let p = 1; p >= 0; p -= 0.04) side(p, 1);
+      g = x.createLinearGradient(0, H * F0, 0, H);
+      g.addColorStop(0, css(hor, 0.2 + 0.22 * S("path")));
+      g.addColorStop(1, css(hor, 0.05 + 0.05 * S("path")));
+      x.fillStyle = g;
       x.fill();
     }
     const gr = Math.max(S("meadow"), S("flowers") * 0.7);
@@ -748,14 +902,15 @@ export class Land {
 
     g = x.createLinearGradient(0, H * (F0 - 0.015), 0, H * (F0 + 0.185));
     g.addColorStop(0, css(near, 0));
-    g.addColorStop(1, css(mix(near, [0, 0, 0], 0.2), 1));
+    g.addColorStop(1, css(mix(near, [0, 0, 0], 0.2), 0.86));
     x.fillStyle = g;
     x.fillRect(0, H * (F0 - 0.015), W, H);
+    this.close(x, W, H, T, u);
     // Shade the upper sky, so the words there stay readable in the brightest worlds.
     const shade = mix(top, [0, 0, 0], 0.5);
     g = x.createLinearGradient(0, 0, 0, H * 0.42);
-    g.addColorStop(0, css(shade, 0.66));
-    g.addColorStop(0.55, css(shade, 0.5));
+    g.addColorStop(0, css(shade, 0.68));
+    g.addColorStop(0.68, css(shade, 0.62));
     g.addColorStop(1, css(shade, 0));
     x.fillStyle = g;
     x.fillRect(0, 0, W, H * 0.42);

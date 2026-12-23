@@ -17,10 +17,12 @@ export const worldOrder: NatureWorldId[] = [
 
 export const arrivalLine = "ถึงแล้ว ที่นี่คือโลกข้างในของคุณ";
 
+// `chapter` is the owner's own name for each part of the walk.
 // `reply` answers the traveller back, right after they choose. It comforts first and never judges the choice.
 export const questions: JourneyQuestion[] = [
   {
     id: "awakening",
+    chapter: "ลมหายใจแรก",
     title: "ถ้าเช้านี้ตื่นมา แล้วไม่ต้องรีบไปไหนเลย",
     prompt: "คุณอยากลืมตาขึ้นมาเห็นอะไร",
     choices: [
@@ -52,6 +54,7 @@ export const questions: JourneyQuestion[] = [
   },
   {
     id: "sound",
+    chapter: "รอยเท้าในหมอก",
     title: "หลับตาฟังสักครู่",
     prompt: "เสียงไหนทำให้ไหล่ของคุณค่อย ๆ คลายลง",
     choices: [
@@ -83,6 +86,7 @@ export const questions: JourneyQuestion[] = [
   },
   {
     id: "crossroad",
+    chapter: "เสียงจากระยะไกล",
     title: "ข้างหน้าเป็นทางแยก",
     prompt: "ยังไม่ต้องรู้คำตอบก็ได้ แค่อยากไปต่อแบบไหน",
     choices: [
@@ -114,6 +118,7 @@ export const questions: JourneyQuestion[] = [
   },
   {
     id: "shelter",
+    chapter: "กลางทางที่ไม่ต้องพิสูจน์",
     title: "เริ่มค่ำแล้ว พักที่นี่สักคืนนะ",
     prompt: "ที่ไหนที่คุณจะหลับได้สนิท โดยไม่ต้องระวังอะไรเลย",
     choices: [
@@ -145,6 +150,7 @@ export const questions: JourneyQuestion[] = [
   },
   {
     id: "tired",
+    chapter: "แสงไฟในที่พัก",
     title: "วันนี้คุณเหนื่อยมามากแล้ว",
     prompt: "อยากให้อะไรอยู่เป็นเพื่อนคุณคืนนี้",
     choices: [

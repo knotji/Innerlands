@@ -1,10 +1,8 @@
 import type { Metadata, Viewport } from "next";
-import "@fontsource/maitree/thai-300.css";
-import "@fontsource/maitree/thai-400.css";
-import "@fontsource/maitree/thai-500.css";
-import "@fontsource/maitree/latin-300.css";
-import "@fontsource/maitree/latin-400.css";
-import "@fontsource/maitree/latin-500.css";
+import "@fontsource/trirong/thai-400.css";
+import "@fontsource/trirong/thai-500.css";
+import "@fontsource/trirong/latin-400.css";
+import "@fontsource/trirong/latin-500.css";
 import { siteDescription, siteName, siteUrl } from "@/lib/site";
 import "./globals.css";
 

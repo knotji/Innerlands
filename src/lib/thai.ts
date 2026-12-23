@@ -1,5 +1,5 @@
-/** Keeps ๆ on the same line as the word it repeats. */
-export const th = (text: string) => text.replace(/ ๆ/g, "\u00a0ๆ");
+/** Keeps ๆ on the same line as the word it repeats, and stops browsers from splitting พรุ่งนี้ in two. */
+export const th = (text: string) => text.replace(/ ๆ/g, "\u00a0ๆ").replace(/พรุ่งนี้/g, "พรุ่ง\u2060นี้");
 
 const words = new Intl.Segmenter("th", { granularity: "word" });
 
@@ -7,8 +7,8 @@ const words = new Intl.Segmenter("th", { granularity: "word" });
 export function wrapThai(text: string, fits: (line: string) => boolean): string[] {
   const chunks: string[] = [];
   for (const { segment } of words.segment(th(text))) {
-    if (chunks.length && /^[\u00a0ๆ”)?!.,]/.test(segment)) chunks[chunks.length - 1] += segment;
-    else if (chunks.length && /[\u00a0“(]$/.test(chunks[chunks.length - 1])) chunks[chunks.length - 1] += segment;
+    if (chunks.length && /^[\u00a0\u2060ๆ”)?!.,]/.test(segment)) chunks[chunks.length - 1] += segment;
+    else if (chunks.length && /[\u00a0\u2060“(]$/.test(chunks[chunks.length - 1])) chunks[chunks.length - 1] += segment;
     else chunks.push(segment);
   }
   const lines: string[] = [];
@@ -17,7 +17,7 @@ export function wrapThai(text: string, fits: (line: string) => boolean): string[
     if (line.trim() && !fits((line + chunk).trimEnd())) {
       // Thai spaces separate phrases, so break there when it leaves a line that is not too short.
       const pause = line.trimEnd().lastIndexOf(" ");
-      const at = pause > line.length * 0.5 ? pause : line.length;
+      const at = pause > line.length * 0.38 ? pause : line.length;
       lines.push(line.slice(0, at).trim());
       line = line.slice(at).trimStart() + chunk;
     } else line += chunk;

@@ -69,7 +69,7 @@ describe("Thai text", () => {
     for (const text of texts) {
       for (const room of [10, 18, 30]) {
         const lines = wrapThai(text, (line) => line.length <= room);
-        expect(lines.join("").replace(/\s/g, "")).toBe(text.replace(/\s/g, ""));
+        expect(lines.join("").replace(/[\s\u2060]/g, "")).toBe(text.replace(/\s/g, ""));
         for (const line of lines) expect(line, text).not.toMatch(/^[\u0e31\u0e33-\u0e3a\u0e45-\u0e4e]/);
       }
     }

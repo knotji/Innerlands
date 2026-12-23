@@ -21,7 +21,7 @@ body {
   position: relative;
   color: var(--ink);
   font:
-    400 17px/1.75 Maitree,
+    400 18px/1.7 Trirong,
     "Noto Serif Thai",
     serif;
   -webkit-font-smoothing: antialiased;
@@ -76,7 +76,7 @@ main {
 
 .name {
   font-size: clamp(50px, 15vw, 68px);
-  font-weight: 300;
+  font-weight: 400;
   line-height: 1.25;
 }
 .ask {
@@ -86,11 +86,22 @@ main {
 }
 .world {
   font-size: clamp(32px, 9.4vw, 42px);
-  font-weight: 300;
+  font-weight: 400;
   line-height: 1.35;
 }
 .sub {
   margin-top: 8px;
+}
+.phrase {
+  display: inline-block;
+  max-width: 100%;
+  white-space: pre-wrap;
+  text-wrap: balance;
+}
+.chapter {
+  margin-bottom: 2px;
+  color: var(--lantern);
+  font-size: 16px;
 }
 .from {
   margin-bottom: 4px;
@@ -175,13 +186,13 @@ a:focus-visible {
   width: 100%;
   padding-top: 12svh;
   font-size: 26px;
-  font-weight: 300;
+  font-weight: 400;
   line-height: 1.55;
 }
 .line:focus-visible {
   outline: 0;
 }
-.line span {
+.line > span {
   animation: appear 0.9s ease-out;
   text-wrap: balance;
 }
@@ -247,7 +258,7 @@ a:focus-visible {
 
 @media (prefers-reduced-motion: reduce) {
   .fade,
-  .line span {
+  .line > span {
     animation: none;
   }
 }
