@@ -1,32 +1,33 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import Journey from "@/components/Journey";
 import { results } from "@/data/quiz";
-import type { NatureWorldId } from "@/types/quiz";
-import ResultShareView from "./ResultShareView";
+import { answersFor, isWorld } from "@/lib/share-image";
+import { siteName } from "@/lib/site";
 
-type Props = { params: { id: string } };
+type Props = { params: Promise<{ id: string }>; searchParams: Promise<{ a?: string | string[] }> };
 
-export async function generateStaticParams() {
-  return Object.keys(results).map((id) => ({ id }));
+async function read({ params, searchParams }: Props) {
+  const { id } = await params;
+  const { a } = await searchParams;
+  if (!isWorld(id)) notFound();
+  const code = typeof a === "string" && answersFor(id, a) ? a : null;
+  return { result: results[id], code };
 }
 
-export async function generateMetadata({ params }: Props): Promise<Metadata> {
-  if (!(params.id in results)) return {};
-  const result = results[params.id as NatureWorldId];
+export async function generateMetadata(props: Props): Promise<Metadata> {
+  const { result, code } = await read(props);
+  const title = `${result.worldName} | ${siteName}`;
+  const image = { url: `/og/${result.id}${code ? `?a=${code}` : ""}`, width: 1200, height: 630, alt: result.worldName };
   return {
-    title: `โลก${result.worldName} — โลกข้างใน`,
-    description: result.poster.summary,
-    openGraph: {
-      title: `โลก${result.worldName} — โลกข้างใน`,
-      description: result.poster.summary,
-      images: [{ url: `/result-image/${params.id}`, width: 1080, height: 1920 }],
-    },
-    twitter: { card: "summary_large_image" },
+    title,
+    description: result.quote,
+    alternates: { canonical: `/result/${result.id}` },
+    openGraph: { title, description: result.quote, siteName, locale: "th_TH", type: "website", images: [image] },
+    twitter: { card: "summary_large_image", title, description: result.quote, images: [image] }
   };
 }
 
-export default function ResultPage({ params }: Props) {
-  if (!(params.id in results)) notFound();
-  const result = results[params.id as NatureWorldId];
-  return <ResultShareView result={result} />;
+export default async function ResultPage(props: Props) {
+  return <Journey shared={await read(props)} />;
 }

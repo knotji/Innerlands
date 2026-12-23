@@ -12,43 +12,27 @@ export type NatureWorldId =
   | "volcanic-island"
   | "deep-cave";
 
-export type NatureWeights = Partial<Record<NatureWorldId, number>>;
-
 export type AnswerChoice = {
   id: string;
   text: string;
-  weights: NatureWeights;
+  reply: string;
+  weights: Partial<Record<NatureWorldId, number>>;
 };
 
 export type JourneyQuestion = {
   id: string;
-  scene: string;
   title: string;
   prompt: string;
   choices: AnswerChoice[];
 };
 
-export type JourneyInterlude = {
-  id: string;
-  eyebrow: string;
-  title: string;
-  body: string;
-};
-
 export type NatureResult = {
   id: NatureWorldId;
   worldName: string;
-  relatedNature: string;
-  imageUrl: string;
-  poster: {
-    quote: string;
-    summary: string;
-    tiredMessage: string;
-  };
   quote: string;
+  comfort: string;
+  seen: string;
   strengths: string[];
-  hiddenFeelings: string;
-  tiredMessage: string;
+  untold: string;
+  smallStep: string;
 };
-
-export type ScoreState = Record<NatureWorldId, number>;

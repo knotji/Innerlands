@@ -1,0 +1,27 @@
+/** Keeps ๆ on the same line as the word it repeats. */
+export const th = (text: string) => text.replace(/ ๆ/g, "\u00a0ๆ");
+
+const words = new Intl.Segmenter("th", { granularity: "word" });
+
+/** Wraps on Thai word boundaries, so a vowel or tone mark never lands alone on the next line. */
+export function wrapThai(text: string, fits: (line: string) => boolean): string[] {
+  const chunks: string[] = [];
+  for (const { segment } of words.segment(th(text))) {
+    if (chunks.length && /^[\u00a0ๆ”)?!.,]/.test(segment)) chunks[chunks.length - 1] += segment;
+    else if (chunks.length && /[\u00a0“(]$/.test(chunks[chunks.length - 1])) chunks[chunks.length - 1] += segment;
+    else chunks.push(segment);
+  }
+  const lines: string[] = [];
+  let line = "";
+  for (const chunk of chunks) {
+    if (line.trim() && !fits((line + chunk).trimEnd())) {
+      // Thai spaces separate phrases, so break there when it leaves a line that is not too short.
+      const pause = line.trimEnd().lastIndexOf(" ");
+      const at = pause > line.length * 0.5 ? pause : line.length;
+      lines.push(line.slice(0, at).trim());
+      line = line.slice(at).trimStart() + chunk;
+    } else line += chunk;
+  }
+  if (line.trim()) lines.push(line.trim());
+  return lines;
+}
