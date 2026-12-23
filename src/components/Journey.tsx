@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+import Install, { useOffline } from "@/components/Install";
 import { arrivalLine, questions } from "@/data/quiz";
 import { Ambience } from "@/lib/ambience";
 import { featuresFor, Land, paintGrain } from "@/lib/land";
@@ -62,6 +63,7 @@ export default function Journey({ shared }: Props) {
   const world = finished ? result?.id : undefined;
   const land = useLand(canvas, main, ids, world, phase);
   const sound = useAmbience(ids, world);
+  useOffline();
 
   // Every step lives in the address, so refresh and the phone's own back button both work.
   useEffect(() => {
@@ -230,6 +232,7 @@ export default function Journey({ shared }: Props) {
                 </ul>
               </>
             )}
+            {!shared && <Install />}
             <p className="care">
               ถ้าช่วงนี้หนักเกินกว่าจะอยู่กับมันคนเดียว มีคนพร้อมฟังคุณที่สายด่วนสุขภาพจิต <a href="tel:1323">1323</a> โทรฟรี ตลอด 24 ชั่วโมง
             </p>
@@ -415,6 +418,7 @@ function Keep({ result, code }: { result: NatureResult; code: string }) {
   }, [picture, result.id]);
 
   const keepPicture = async () => {
+    if (!file && !navigator.onLine) return setNote("ตอนนี้ไม่มีอินเทอร์เน็ต ต่อได้เมื่อไหร่ค่อยกลับมาเก็บภาพนะ");
     const touch = matchMedia("(pointer: coarse)").matches;
     if (file && touch && navigator.canShare?.({ files: [file] })) {
       try {

@@ -17,6 +17,7 @@ export const metadata: Metadata = {
   title: siteName,
   description: siteDescription,
   applicationName: siteName,
+  appleWebApp: { capable: true, title: siteName, statusBarStyle: "black-translucent" },
   alternates: { canonical: "/" },
   openGraph: {
     title: siteName,

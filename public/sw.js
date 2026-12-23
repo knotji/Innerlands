@@ -1,0 +1,87 @@
+/*
+ * Keeps the walk working without internet. The whole journey runs in the page, so one copy of "/" and
+ * the files it loads is enough. Only the share pictures still need the server.
+ */
+const CACHE = "innerlands-1";
+const PATIENCE = 4000;
+
+const assetsIn = (text) => [...new Set(text.match(/\/_next\/static\/[^"'\\\s)?]+/g) ?? [])];
+
+/** Saves the page last, after everything it needs, so a half-saved page is never served. */
+async function keep(response) {
+  const cache = await caches.open(CACHE);
+  const html = await response.clone().text();
+  const before = await (await cache.match("/"))?.text();
+  if (html === before) return;
+  const wanted = assetsIn(html);
+  const store = async (url) => {
+    if (await cache.match(url)) return;
+    const file = await fetch(url);
+    if (!file.ok) throw new Error(`${url} ${file.status}`);
+    await cache.put(url, file);
+  };
+  await Promise.all(wanted.map(store));
+  for (const url of wanted.filter((name) => name.endsWith(".css"))) {
+    const css = await (await cache.match(url)).text();
+    const fonts = [...css.matchAll(/url\(["']?([^"')]+\.woff2)/g)].map(
+      (match) => new URL(match[1], new URL(url, location.origin)).pathname
+    );
+    await Promise.all(fonts.map(store));
+    wanted.push(...fonts);
+  }
+  await cache.put("/", response);
+  // A page opened from the previous copy may still be loading its files, so those stay one round longer.
+  const alive = new Set([...wanted, ...assetsIn(before ?? "")]);
+  for (const request of await cache.keys()) {
+    const { pathname } = new URL(request.url);
+    if (pathname.startsWith("/_next/") && !pathname.endsWith(".woff2") && !alive.has(pathname)) await cache.delete(request);
+  }
+}
+
+async function open(event, url) {
+  const saved = async () => {
+    const page = await caches.match("/");
+    if (!page) return undefined;
+    if (url.pathname === "/") return page;
+    // Someone else's world is not saved, but its answers rebuild it.
+    if (url.pathname.startsWith("/result/")) return Response.redirect(`/${url.search}`);
+    return undefined;
+  };
+  const online = fetch(event.request).then((response) => {
+    if (response.status >= 500) throw new Error(String(response.status));
+    if (url.pathname === "/" && response.ok) event.waitUntil(keep(response.clone()).catch(() => {}));
+    return response;
+  });
+  event.waitUntil(online.catch(() => {}));
+  const slow = new Promise((resolve) => setTimeout(resolve, PATIENCE)).then(saved);
+  try {
+    return (await Promise.race([online, slow])) ?? (await online);
+  } catch {
+    return (await saved()) ?? Response.error();
+  }
+}
+
+addEventListener("install", (event) => {
+  event.waitUntil(
+    fetch("/", { cache: "no-cache" })
+      .then((response) => (response.ok ? keep(response) : Promise.reject(new Error(String(response.status)))))
+      .then(() => skipWaiting())
+  );
+});
+
+addEventListener("activate", (event) => {
+  event.waitUntil(
+    caches
+      .keys()
+      .then((names) => Promise.all(names.filter((name) => name !== CACHE).map((name) => caches.delete(name))))
+      .then(() => clients.claim())
+  );
+});
+
+addEventListener("fetch", (event) => {
+  const url = new URL(event.request.url);
+  if (event.request.method !== "GET" || url.origin !== location.origin) return;
+  if (event.request.mode === "navigate") event.respondWith(open(event, url));
+  else if (url.pathname.startsWith("/_next/static/"))
+    event.respondWith(caches.match(url.pathname).then((file) => file ?? fetch(event.request)));
+});

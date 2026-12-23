@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="night" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3d6470"/><stop offset="1" stop-color="#142a30"/></linearGradient>
+    <radialGradient id="halo"><stop offset="0" stop-color="#ffcd80" stop-opacity=".85"/><stop offset=".5" stop-color="#ffcd80" stop-opacity=".24"/><stop offset="1" stop-color="#ffcd80" stop-opacity="0"/></radialGradient>
+    <linearGradient id="dawn" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff3cf"/><stop offset=".62" stop-color="#ffcd80"/></linearGradient>
+    <clipPath id="glass"><path d="M190 164h132c46 32 66 76 66 118s-20 84-56 112H180c-36-28-56-70-56-112s20-86 66-118z"/></clipPath>
+  </defs>
+  <rect width="512" height="512" fill="url(#night)"/>
+  <circle cx="256" cy="280" r="270" fill="url(#halo)"/>
+  <g transform="translate(256 256) scale(.96) translate(-256 -258)">
+    <path d="M190 128c0-94 132-94 132 0" fill="none" stroke="#0c1a1d" stroke-width="16" stroke-linecap="round"/>
+    <g clip-path="url(#glass)">
+      <rect width="512" height="512" fill="url(#dawn)"/>
+      <circle cx="306" cy="232" r="27" fill="#fffef6"/>
+      <path d="M110 338l74-84 40 38 50-56 58 68 26-22 50 46v90H110z" fill="#8fae9b"/>
+      <path d="M110 342c70-44 150 20 292-26v100H110z" fill="#46726a"/>
+      <path d="M110 376c90-30 180 10 292-18v50H110z" fill="#17383a"/>
+    </g>
+    <rect x="172" y="124" width="168" height="42" rx="17" fill="#0c1a1d"/>
+    <rect x="160" y="390" width="192" height="42" rx="17" fill="#0c1a1d"/>
+  </g>
+</svg>
