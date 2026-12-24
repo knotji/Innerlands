@@ -124,6 +124,13 @@ const scan = (wide) =>
 
 await send("Page.addScriptToEvaluateOnNewDocument", { source: fs.readFileSync("node_modules/jsqr/dist/jsQR.js", "utf8") });
 
+if (!process.env.WALK_URL) {
+  console.log("older phones");
+  // One look-behind in a file sent to the browser stops iPhones before iOS 16.4 from reading that whole file.
+  const files = fs.readdirSync(".next/static", { recursive: true }).filter((file) => String(file).endsWith(".js"));
+  const bad = files.filter((file) => /\(\?<[=!]/.test(fs.readFileSync(path.join(".next/static", String(file)), "utf8")));
+  check(files.length > 3 && !bad.length, `no look-behind pattern in the ${files.length} files sent to the browser${bad.length ? `: ${bad.join(", ")}` : ""}`);
+}
 console.log("headers");
 const head = await fetch(url).then((r) => r.headers);
 for (const name of ["content-security-policy", "strict-transport-security", "x-content-type-options", "x-frame-options", "referrer-policy"]) check(head.has(name), name);
@@ -184,6 +191,7 @@ check(await until("document.querySelector('button.line.rest')", 3000), "resting 
 await page("history.back()");
 check((await until("document.querySelector('h1.world')", 3000)) && (await world()) === name, "the back button returns to the world, not to a question");
 check(await page("return !document.querySelector('.late')&&!document.querySelector('main .phrase[style]')&&getComputedStyle(document.querySelector('main .row')).visibility==='visible'"), "back from resting, the world is simply there: no second slow arrival");
+check(await page("return document.querySelector('details.read').open"), "and the reading is still unfolded, as it was left");
 
 console.log("the saved picture");
 await tap("เก็บภาพไว้");
@@ -203,7 +211,7 @@ check((await until("!document.querySelector('dialog[open]')", 2000)) && (await w
 console.log("the words arrive in turn");
 await open();
 await tap("กลับไปโลกของคุณ");
-await until("document.querySelector('h1.world')", 3000);
+check(await until("document.querySelector('h1.world')", 3000), "the first screen leads back to your world");
 check(await page("return !document.querySelector('.late')&&!document.querySelector('main .phrase[style]')"), "a world opened again does not make the reader wait");
 check(await page("const t=[...document.querySelectorAll('.more .tiny')].at(-1);return parseFloat(getComputedStyle(t).fontSize)<=13&&!!t.querySelector('a[href=\"tel:1323\"]')"), "the hotline is in small print, and still a number to tap");
 await page("[...document.querySelectorAll('.more .tiny')].at(-1).scrollIntoView({block:'center'})");
@@ -254,7 +262,8 @@ await size(390, 844);
 check(/โลกทั้ง 12 ใบ/.test(await page("return document.body.innerText")), "it lists the twelve worlds");
 await at("/result/mist-forest");
 check(/หนึ่งในสิบสองโลก/.test(await text()) && !/มีคนอยากให้คุณแวะมา/.test(await text()), "a world opened without answers is not called a friend's invitation");
-check(await page("return !document.querySelector('details.read')&&!/ในตัวคุณ/.test(document.body.innerText)"), "and is told nothing about themselves before walking a step");
+check(await page("const d=document.querySelector('details.read');return !!d&&!d.open&&d.querySelector('summary').innerText.trim()==='ถ้าคุณเดินมาถึงโลกนี้'&&!/ในตัวคุณ/.test(document.body.innerText)"), "and is told nothing about themselves: the reading is offered as what this world would say if they walked here");
+check(await page("return document.querySelector('details.read').textContent.length>200"), "the world's own words are on its page for a search engine to read");
 check(await page("return (async()=>{for(let i=0;i<40;i++){if(await caches.match('/about'))return true;await new Promise(r=>setTimeout(r,250))}return false})()"), "the about page is saved for a time without internet");
 
 console.log("a friend's link");

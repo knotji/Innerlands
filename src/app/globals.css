@@ -311,7 +311,8 @@ a:focus-visible {
   margin: 0 -10px;
   padding: 15px 10px;
 }
-.more .tiny {
+/* The hotline closes the page under a rule. The iPhone hint about the home screen is small print too, but no ending. */
+.more .tiny:last-child {
   margin-top: 26px;
   padding-top: 16px;
   border-top: 1px solid var(--rule);
@@ -415,6 +416,8 @@ main .phrase[style] {
   width: auto;
   height: auto;
   min-height: 0;
+  /* If a long caption squeezes the box after all, the picture is fitted inside it, never pulled out of shape. */
+  object-fit: contain;
   max-width: 100%;
   flex: 0 1 auto;
   max-height: calc(100svh - 150px);

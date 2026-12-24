@@ -84,6 +84,8 @@ export default function Journey({ shared }: Props) {
   const [visit, setVisit] = useState(Boolean(shared));
   // The words of a world arrive slowly once: at the end of the walk, or when a friend's link is first opened.
   const [slow, setSlow] = useState(Boolean(shared));
+  // Whether the long reading is unfolded: kept here, so it is as it was left after a rest.
+  const [reading, setReading] = useState(false);
 
   const step = `${phase}${code}`;
   const firstStep = useRef(step);
@@ -139,6 +141,7 @@ export default function Journey({ shared }: Props) {
   const answer = (index: number) => {
     const next = `${code}${index}`;
     if (next.length === 5) {
+      setReading(false);
       save(next);
       setSaved(next);
       tell("world", false);
@@ -292,9 +295,9 @@ export default function Journey({ shared }: Props) {
       {phase === "result" && result && (
         <section className="more" style={{ background: groundColourFor(ids, world) }}>
           <div>
-            {!passing && (
-              <details className="read">
-                <summary>{visit ? "อ่านโลกใบนี้" : "โลกนี้เห็นอะไรในตัวคุณ"}</summary>
+            {/* Nobody who only passes by is told what they are like: for them the reading is what this world would say, if they walked here. */}
+              <details className="read" open={reading} onToggle={(event) => setReading(event.currentTarget.open)}>
+                <summary>{passing ? "ถ้าคุณเดินมาถึงโลกนี้" : visit ? "อ่านโลกใบนี้" : "โลกนี้เห็นอะไรในตัวคุณ"}</summary>
             {answers.length === 5 && (
               <>
                 <h2>{visit ? "โลกนี้ก่อตัวจาก" : "โลกนี้ก่อตัวจากสิ่งที่คุณเลือก"}</h2>
@@ -318,7 +321,6 @@ export default function Journey({ shared }: Props) {
             <h2>ก้าวเล็ก ๆ สำหรับวันนี้</h2>
             <p>{th(result.smallStep)} ถ้ายังไม่ไหว ไว้วันอื่นก็ได้</p>
               </details>
-            )}
             {!visit && <Install />}
             <div className="row">
               {visit ? (
