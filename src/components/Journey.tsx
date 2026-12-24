@@ -82,7 +82,8 @@ export default function Journey({ shared }: Props) {
   const [saved, setSaved] = useState<string | null>(null);
   // A world that came in a link is a visit: shown as someone else's, and never kept as the visitor's own.
   const [visit, setVisit] = useState(Boolean(shared));
-  const [met, setMet] = useState("");
+  // The words of a world arrive slowly once: at the end of the walk, or when a friend's link is first opened.
+  const [slow, setSlow] = useState(Boolean(shared));
 
   const step = `${phase}${code}`;
   const firstStep = useRef(step);
@@ -112,8 +113,10 @@ export default function Journey({ shared }: Props) {
     };
     read();
     delete document.documentElement.dataset.wait;
-    addEventListener("popstate", read);
-    return () => removeEventListener("popstate", read);
+    // Coming back to a world with the back button, everything is simply there.
+    const back = () => (setSlow(false), read());
+    addEventListener("popstate", back);
+    return () => removeEventListener("popstate", back);
   }, [shared]);
 
   const go = useCallback((next: string | null, then: Phase = phaseFor(next)) => {
@@ -121,6 +124,7 @@ export default function Journey({ shared }: Props) {
     setCode(next);
     setPhase(then);
     setVisit(false);
+    setSlow(false);
   }, []);
 
   const goBack = () => {
@@ -144,12 +148,13 @@ export default function Journey({ shared }: Props) {
 
   const advance = useCallback(() => {
     if (phase === "reply") setPhase(code?.length === 5 ? "arrive" : "ask");
-    if (phase === "arrive") setPhase("result");
+    if (phase === "arrive") (setSlow(true), setPhase("result"));
   }, [phase, code]);
 
   // Resting is a step of its own, so the phone's back button returns to the world and not to a question.
   const rest = () => {
     push({ mine: here().mine, rest: true });
+    setSlow(false);
     setPhase("rest");
   };
   const leaveRest = useCallback(() => (here().rest ? stepBack() : setPhase("result")), []);
@@ -175,19 +180,10 @@ export default function Journey({ shared }: Props) {
   // At the journey's end the words arrive phrase by phrase: the world's name, its line, then the comfort. All within about four seconds.
   const comfortAt = result ? 4 + parts(result.quote).length : 0;
   const turns = result ? comfortAt + parts(result.comfort).length : 0;
-  const pace = phase === "result" && result ? ({ "--end": turns, "--step": `${Math.min(0.42, 2.8 / turns).toFixed(3)}s` } as CSSProperties) : undefined;
-  // Only the first arrival at a world is slow. Coming back from resting, everything is simply there.
-  const arrived = `${result?.id}/${code}`;
-  const fresh = met !== arrived;
-  const shown = useRef("");
-  useEffect(() => {
-    // Leaving early, to rest for instance, counts as having arrived.
-    if (phase !== "result" || !result) return void (shown.current && setMet(shown.current));
-    shown.current = arrived;
-    if (met === arrived) return;
-    const timer = setTimeout(() => setMet(arrived), 5000);
-    return () => clearTimeout(timer);
-  }, [phase, result, met, arrived]);
+  const fresh = slow && phase === "result";
+  // A world opened from a QR code, a search or the list: nobody walked here, so nothing is said about "you".
+  const passing = visit && !code;
+  const pace = fresh && result ? ({ "--end": turns, "--step": `${Math.min(0.42, 2.8 / turns).toFixed(3)}s` } as CSSProperties) : undefined;
 
   return (
     <>
@@ -199,12 +195,12 @@ export default function Journey({ shared }: Props) {
               โลกข้างใน
             </h1>
             <p className="sub">
-              <Phrases>วันนี้เป็นยังไงบ้าง ไม่ต้องตอบตอนนี้ก็ได้ เดินเล่นด้วยกันสักห้าก้าว แล้วมาดูว่าข้างในของคุณเป็นโลกแบบไหน</Phrases>
+              <Phrases>เดินเล่นห้าก้าว แล้วพบว่าข้างในคุณเป็นโลกแบบไหน</Phrases>
             </p>
             <div className="foot">
               <div className="row">
                 <button className="go" onClick={() => go("")}>
-                  เริ่มเดินไปด้วยกัน
+                  เริ่มเดิน
                 </button>
                 {saved && (
                   <button className="quiet" onClick={() => go(saved)}>
@@ -213,10 +209,9 @@ export default function Journey({ shared }: Props) {
                 )}
               </div>
               <Leave />
-              <p className="note">ไม่มีคำตอบที่ผิด ตอบตามใจได้เลย ที่นี่เป็นที่พักใจ ไม่ใช่การประเมินทางจิตวิทยา</p>
               {soundButton}
               <p className="tiny">
-                <Link href="/about">โลกข้างในคืออะไร</Link>
+                ที่พักใจ ไม่ใช่การประเมินทางจิตวิทยา <Link href="/about">อ่านเพิ่ม</Link>
               </p>
             </div>
           </>
@@ -297,6 +292,9 @@ export default function Journey({ shared }: Props) {
       {phase === "result" && result && (
         <section className="more" style={{ background: groundColourFor(ids, world) }}>
           <div>
+            {!passing && (
+              <details className="read">
+                <summary>{visit ? "อ่านโลกใบนี้" : "โลกนี้เห็นอะไรในตัวคุณ"}</summary>
             {answers.length === 5 && (
               <>
                 <h2>{visit ? "โลกนี้ก่อตัวจาก" : "โลกนี้ก่อตัวจากสิ่งที่คุณเลือก"}</h2>
@@ -319,6 +317,8 @@ export default function Journey({ shared }: Props) {
             <p>{th(result.untold)}</p>
             <h2>ก้าวเล็ก ๆ สำหรับวันนี้</h2>
             <p>{th(result.smallStep)} ถ้ายังไม่ไหว ไว้วันอื่นก็ได้</p>
+              </details>
+            )}
             {!visit && <Install />}
             <div className="row">
               {visit ? (
@@ -563,7 +563,7 @@ function Rest({ land, onLeave }: { land: RefObject<Land | null>; onLeave: () => 
 
 function Keep({ result, code }: { result: NatureResult; code: string }) {
   // v changes when the picture itself changes, so nobody is served yesterday's from their browser's memory.
-  const picture = `/result-image/${result.id}?a=${code}&v=2`;
+  const picture = `/result-image/${result.id}?a=${code}&v=3`;
   const sheet = useRef<HTMLDialogElement>(null);
   const [file, setFile] = useState<File | null>(null);
   const [showing, setShowing] = useState(false);

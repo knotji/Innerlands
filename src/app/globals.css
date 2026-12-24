@@ -253,6 +253,46 @@ a:focus-visible {
 .more h2:first-child {
   margin-top: 0;
 }
+/* The long reading waits behind one line, so the world's own words stand alone at first. */
+.read {
+  margin-bottom: 8px;
+  border-bottom: 1px solid var(--rule);
+}
+.read summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 56px;
+  cursor: pointer;
+  list-style: none;
+}
+.read summary::-webkit-details-marker {
+  display: none;
+}
+.read summary::after {
+  content: "";
+  width: 9px;
+  height: 9px;
+  margin-right: 4px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: translateY(-3px) rotate(45deg);
+  transition: transform 0.25s ease;
+}
+.read[open] summary::after {
+  transform: translateY(2px) rotate(-135deg);
+}
+.read summary:focus-visible {
+  outline: 2px solid var(--lantern);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+.read[open] {
+  padding-bottom: 28px;
+}
+.read h2:first-of-type {
+  margin-top: 8px;
+}
 .more ul {
   padding: 0;
   list-style: none;
@@ -371,6 +411,9 @@ main .phrase[style] {
   display: flex;
 }
 .sheet img {
+  /* The picture names its own size, so both sides must give way together or it is shown stretched. */
+  width: auto;
+  height: auto;
   min-height: 0;
   max-width: 100%;
   flex: 0 1 auto;

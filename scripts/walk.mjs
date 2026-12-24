@@ -110,9 +110,10 @@ const walk = async (choice) => {
   // The arrival line comes after the fifth answer.
   await until("document.querySelector('button.line')", 3000);
   await page("document.querySelector('button.line')?.click()");
-  // The words arrive phrase by phrase and the buttons after them, so "arrived" means the buttons can be seen.
-  return (await until("document.querySelector('h1.world')", 6000)) && (await until("getComputedStyle(document.querySelector('.row.late')).opacity==='1'", 8000));
+  return until("document.querySelector('h1.world')", 6000);
 };
+// The words arrive phrase by phrase and the buttons after them, so "arrived" means the buttons can be seen.
+const arrived = () => until("(()=>{const s=getComputedStyle(document.querySelector('main .row'));return s.opacity==='1'&&s.visibility==='visible'})()", 8000);
 const agent = (userAgent) => send("Emulation.setUserAgentOverride", { userAgent });
 // Reads the QR code in a picture the way a phone would see it on another phone's screen: small, and compressed again.
 const scan = (wide) =>
@@ -151,10 +152,19 @@ console.log("the walk");
 await open();
 await sound("home");
 const long = await page("return history.length");
-await tap("เริ่มเดินไปด้วยกัน");
+await tap("เริ่มเดิน");
 await until("document.querySelector('.choices > button')", 5000);
 await sound("question");
 check(await walk(0), "five answers lead to a world");
+const turns = await page("return [...document.querySelectorAll('main .phrase[style]')].map((e)=>parseFloat(getComputedStyle(e).animationDelay))");
+check(turns.length >= 5 && turns.every((at, index) => !index || at > turns[index - 1]) && turns.at(-1) <= 4.2, `the words arrive in turn: ${turns.length} phrases, each later than the one before, the last after ${turns.at(-1)} s`);
+check(await page("const s=getComputedStyle(document.querySelector('.row.late'));return s.opacity<0.5&&s.visibility==='hidden'"), "the buttons wait for the words, and cannot be pressed before they are seen");
+check(await arrived(), "then the buttons appear");
+await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+check(await page("return [...document.querySelectorAll('main .phrase[style],.late')].every((e)=>getComputedStyle(e).animationName==='none')"), "with reduced motion everything is simply there");
+await send("Emulation.setEmulatedMedia", { features: [] });
+// Motion coming back starts the arrival once more.
+await arrived();
 const mine = await kept();
 const name = await world();
 check(/^\d{5}$/.test(mine ?? ""), "the world is kept on this device once the fifth answer is chosen");
@@ -162,6 +172,10 @@ check((await page("return history.length")) === long + 6, "each step is one step
 await sound("world");
 await page("document.querySelector('.more').scrollIntoView()");
 await sound("world lower");
+check(await page("const d=document.querySelector('details.read');return !!d&&!d.open&&d.querySelectorAll('h2').length>=4"), "the long reading waits folded behind one line");
+await page("document.querySelector('details.read summary').click()");
+await sound("world read");
+check(await page("const d=document.querySelector('details.read');return d.open&&d.querySelector('h2').getBoundingClientRect().height>0"), "one tap opens it");
 await page("scrollTo(0,0)");
 
 console.log("resting");
@@ -174,6 +188,7 @@ check(await page("return !document.querySelector('.late')&&!document.querySelect
 console.log("the saved picture");
 await tap("เก็บภาพไว้");
 check(await until("document.querySelector('dialog[open] img')?.naturalWidth > 0", 8000), "the picture opens as a dialog and loads");
+check(await page("const i=document.querySelector('dialog[open] img');await i.decode();const r=i.getBoundingClientRect();return Math.abs(r.width/r.height-i.naturalWidth/i.naturalHeight)<0.01"), "the picture is shown in its own shape, not stretched");
 const leads = `${site}/result/${await page("return new URL(document.querySelector('dialog[open] img').src).pathname.split('/').pop()")}`;
 for (const wide of [1080, 360, 270]) check((await scan(wide)) === leads, `the QR code in the picture leads to ${leads} when the picture is ${wide} px wide`);
 await shot("saved picture");
@@ -189,15 +204,9 @@ console.log("the words arrive in turn");
 await open();
 await tap("กลับไปโลกของคุณ");
 await until("document.querySelector('h1.world')", 3000);
-const turns = await page("return [...document.querySelectorAll('main .phrase[style]')].map((e)=>parseFloat(getComputedStyle(e).animationDelay))");
-check(turns.length >= 5 && turns.every((at, index) => !index || at > turns[index - 1]) && turns.at(-1) <= 4.2, `${turns.length} phrases, each later than the one before, the last after ${turns.at(-1)} s`);
-check(await page("const s=getComputedStyle(document.querySelector('.row.late'));return s.opacity<0.5&&s.visibility==='hidden'"), "the buttons wait for the words, and cannot be pressed before they are seen");
-await until("getComputedStyle(document.querySelector('.row.late')).opacity==='1'", 8000);
-await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
-check(await page("return [...document.querySelectorAll('main .phrase[style],.late')].every((e)=>getComputedStyle(e).animationName==='none')"), "with reduced motion everything is simply there");
-await send("Emulation.setEmulatedMedia", { features: [] });
-check(await page("return parseFloat(getComputedStyle(document.querySelector('.more .tiny')).fontSize)<=13"), "the hotline is in small print");
-await page("document.querySelector('.more .tiny').scrollIntoView({block:'center'})");
+check(await page("return !document.querySelector('.late')&&!document.querySelector('main .phrase[style]')"), "a world opened again does not make the reader wait");
+check(await page("const t=[...document.querySelectorAll('.more .tiny')].at(-1);return parseFloat(getComputedStyle(t).fontSize)<=13&&!!t.querySelector('a[href=\"tel:1323\"]')"), "the hotline is in small print, and still a number to tap");
+await page("[...document.querySelectorAll('.more .tiny')].at(-1).scrollIntoView({block:'center'})");
 await sound("hotline line");
 
 console.log("inside another app");
@@ -226,7 +235,7 @@ await send("Page.removeScriptToEvaluateOnNewDocument", { identifier: installed.i
 await agent("Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Safari Line/14.9.0");
 await size(320, 568);
 await open();
-check(await page("const r=[...document.querySelectorAll('button')].find((b)=>b.innerText.trim()==='เริ่มเดินไปด้วยกัน').getBoundingClientRect();return r.bottom<=innerHeight&&r.top>=0"), "320x568 inside an app: the start button is still on the first screen");
+check(await page("const r=[...document.querySelectorAll('button')].find((b)=>b.innerText.trim()==='เริ่มเดิน').getBoundingClientRect();return r.bottom<=innerHeight&&r.top>=0"), "320x568 inside an app: the start button is still on the first screen");
 await shot("inside an app, small phone");
 await size(390, 844);
 await agent("");
@@ -245,6 +254,8 @@ await size(390, 844);
 check(/โลกทั้ง 12 ใบ/.test(await page("return document.body.innerText")), "it lists the twelve worlds");
 await at("/result/mist-forest");
 check(/หนึ่งในสิบสองโลก/.test(await text()) && !/มีคนอยากให้คุณแวะมา/.test(await text()), "a world opened without answers is not called a friend's invitation");
+check(await page("return !document.querySelector('details.read')&&!/ในตัวคุณ/.test(document.body.innerText)"), "and is told nothing about themselves before walking a step");
+check(await page("return (async()=>{for(let i=0;i<40;i++){if(await caches.match('/about'))return true;await new Promise(r=>setTimeout(r,250))}return false})()"), "the about page is saved for a time without internet");
 
 console.log("a friend's link");
 const other = mine === "11111" ? "22222" : "11111";
@@ -274,7 +285,7 @@ check(junk.status === 200 && junk.size === plain.size, "a made-up code gets the 
 console.log("small phone");
 await size(320, 568);
 await open();
-check(await page("const r=[...document.querySelectorAll('button')].find((b)=>b.innerText.trim()==='เริ่มเดินไปด้วยกัน').getBoundingClientRect();return r.bottom<=innerHeight&&r.top>=0"), "320x568: the start button is on the first screen");
+check(await page("const r=[...document.querySelectorAll('button')].find((b)=>b.innerText.trim()==='เริ่มเดิน').getBoundingClientRect();return r.bottom<=innerHeight&&r.top>=0"), "320x568: the start button is on the first screen");
 await sound("small phone");
 
 check(!errors.length, `no errors in the browser ${[...new Set(errors)].join(" | ")}`);
