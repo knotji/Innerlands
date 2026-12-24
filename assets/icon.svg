@@ -7,7 +7,7 @@
   </defs>
   <rect width="512" height="512" fill="url(#night)"/>
   <circle cx="256" cy="280" r="270" fill="url(#halo)"/>
-  <g transform="translate(256 256) scale(.96) translate(-256 -258)">
+  <g id="art"><g transform="translate(256 256) scale(.96) translate(-256 -258)">
     <path d="M190 128c0-94 132-94 132 0" fill="none" stroke="#0c1a1d" stroke-width="16" stroke-linecap="round"/>
     <g clip-path="url(#glass)">
       <rect width="512" height="512" fill="url(#dawn)"/>
@@ -18,5 +18,5 @@
     </g>
     <rect x="172" y="124" width="168" height="42" rx="17" fill="#0c1a1d"/>
     <rect x="160" y="390" width="192" height="42" rx="17" fill="#0c1a1d"/>
-  </g>
+  </g></g>
 </svg>
