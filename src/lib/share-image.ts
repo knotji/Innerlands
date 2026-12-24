@@ -84,8 +84,8 @@ export function renderShareImage(world: NatureWorldId | null, shape: Shape, code
   const next = write(name, 84, nameSize, 400, 1.4, W - left * 2);
   write(result ? result.quote : siteDescription, next - 8, 17.5, 400, 1.75, W - left * 2);
   // The way back is a code to scan, since nobody can tap an address inside a picture. It leads to this world's own page.
-  // 246 px gives squares of 6 px, which a second phone's camera reads from this picture on a screen.
-  const QR = 246;
+  // 259 px gives squares of 7 px: read from this picture on another phone, even shown a quarter of its size.
+  const QR = 259;
   const foot = H - 50;
   const qrTop = Math.round(foot * scale) + 8 - QR;
   if (result) {
