@@ -30,7 +30,8 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="th">
+    // The first page marks <html> before React wakes up (see page.tsx), so that one difference is expected.
+    <html lang="th" suppressHydrationWarning>
       <body>{children}</body>
     </html>
   );

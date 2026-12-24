@@ -73,6 +73,15 @@ main {
     opacity: 0;
   }
 }
+/* A refresh in the middle of the walk: the opening screen stays out of sight until the address is read. */
+html[data-wait] main {
+  animation: late 4s step-end both;
+}
+@keyframes late {
+  from {
+    visibility: hidden;
+  }
+}
 
 .name {
   font-size: clamp(50px, 15vw, 68px);
@@ -165,6 +174,20 @@ a:focus-visible {
   justify-content: space-between;
   border-top: 1px solid var(--rule);
 }
+.sound {
+  display: inline-flex;
+  flex-direction: column;
+}
+.sound .note {
+  margin: 0;
+}
+.sound .note:not(:empty) {
+  margin-bottom: 8px;
+}
+.split .sound {
+  align-items: flex-end;
+  text-align: right;
+}
 
 .choices > button {
   display: block;
@@ -192,9 +215,16 @@ a:focus-visible {
 .line:focus-visible {
   outline: 0;
 }
+.line:focus-visible > span {
+  outline: 2px solid var(--lantern);
+  outline-offset: 6px;
+  border-radius: 4px;
+}
 .line > span {
-  animation: appear 0.9s ease-out;
   text-wrap: balance;
+}
+.say {
+  animation: appear 0.9s ease-out;
 }
 .line small {
   margin-top: auto;
@@ -232,20 +262,28 @@ a:focus-visible {
   border-top: 1px solid var(--rule);
 }
 .care a {
+  position: relative;
+  margin: 0 -4px;
+  padding: 8px 4px;
   color: var(--lantern);
 }
 
 .sheet {
-  position: fixed;
-  inset: 0;
-  z-index: 1;
-  display: flex;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  border: 0;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 12px;
   padding: 16px;
   background: #15211f;
+  color: inherit;
+}
+.sheet[open] {
+  display: flex;
 }
 .sheet img {
   min-height: 0;
@@ -258,7 +296,7 @@ a:focus-visible {
 
 @media (prefers-reduced-motion: reduce) {
   .fade,
-  .line > span {
+  .say {
     animation: none;
   }
 }

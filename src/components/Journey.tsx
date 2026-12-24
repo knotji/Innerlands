@@ -1,21 +1,19 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import Install, { useOffline } from "@/components/Install";
 import { arrivalLine, questions } from "@/data/quiz";
 import { Ambience } from "@/lib/ambience";
-import { Land, paintGrain } from "@/lib/land";
+import { groundColourFor, Land, paintGrain, SHADE } from "@/lib/land";
 import { decodeAnswers, getNatureResult } from "@/lib/personality";
 import { soundsFor } from "@/lib/sounds";
+import { addressFor, codeIn, isVisit, lingerFor, phaseFor, placeFrom, type Phase, type Place } from "@/lib/steps";
 import { th } from "@/lib/thai";
 import type { NatureResult } from "@/types/quiz";
 
-type Phase = "intro" | "ask" | "reply" | "arrive" | "result" | "rest";
 type Props = { shared?: { result: NatureResult; code: string | null } };
 
 const SAVED = "innerlands.world";
-const REPLY_MS = 2700;
-const ARRIVE_MS = 2600;
 const ROUNDS = 6;
 const REST_LINES = [
   "หายใจเข้า|หายใจออก",
@@ -26,10 +24,16 @@ const REST_LINES = [
   "หายใจเข้า|ขอบคุณที่แวะมาพักนะ"
 ].map((pair) => pair.split("|"));
 
-const phaseFor = (code: string | null): Phase => (code === null ? "intro" : code.length === 5 ? "result" : "ask");
-const codeInUrl = () => {
-  const code = new URLSearchParams(location.search).get("a");
-  return code === "" || decodeAnswers(code) ? code : null;
+const here = () => placeFrom(history.state);
+/** Adds a step for the phone's back button. Only our own fields go in, so Next still follows the address. */
+const push = (more: Omit<Place, "at">, address?: string) =>
+  history.pushState({ at: here().at + 1, ...more }, "", address);
+/** Steps back once, however many taps arrive before the browser gets there. */
+let leaving = false;
+const stepBack = () => {
+  if (leaving) return;
+  leaving = true;
+  history.back();
 };
 const load = () => {
   try {
@@ -59,10 +63,11 @@ const Phrases = ({ children }: { children: string }) =>
 export default function Journey({ shared }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const main = useRef<HTMLElement>(null);
-  const pushed = useRef(0);
   const [phase, setPhase] = useState<Phase>(shared ? "result" : "intro");
   const [code, setCode] = useState<string | null>(shared?.code ?? null);
   const [saved, setSaved] = useState<string | null>(null);
+  // A world that came in a link is a visit: shown as someone else's, and never kept as the visitor's own.
+  const [visit, setVisit] = useState(Boolean(shared));
 
   const step = `${phase}${code}`;
   const firstStep = useRef(step);
@@ -76,37 +81,49 @@ export default function Journey({ shared }: Props) {
   const sound = useAmbience(ids, world);
   useOffline();
 
-  // Every step lives in the address, so refresh and the phone's own back button both work.
-  useEffect(() => {
-    if (shared) return;
+  // Every step lives in the address and the history, so refresh and the phone's own back button both work.
+  // Read before the first paint, so a refresh in the middle of the walk never shows the opening screen.
+  useLayoutEffect(() => {
     const read = () => {
-      const now = codeInUrl();
+      leaving = false;
+      const resting = here().rest;
+      if (shared) return setPhase(resting ? "rest" : "result");
+      const now = codeIn(location.search);
+      const kept = decodeAnswers(load())?.length === 5 ? load() : null;
       setCode(now);
-      setPhase(phaseFor(now));
-      setSaved(decodeAnswers(load())?.length === 5 ? load() : null);
-    };
-    const back = () => {
-      pushed.current = Math.max(0, pushed.current - 1);
-      read();
+      setPhase(phaseFor(now, resting));
+      setSaved((before) => kept ?? before);
+      setVisit(isVisit(location.search, here(), kept));
     };
     read();
-    addEventListener("popstate", back);
-    return () => removeEventListener("popstate", back);
+    delete document.documentElement.dataset.wait;
+    addEventListener("popstate", read);
+    return () => removeEventListener("popstate", read);
   }, [shared]);
 
   const go = useCallback((next: string | null, then: Phase = phaseFor(next)) => {
-    history.pushState(null, "", next === null ? "/" : `/?a=${next}`);
-    pushed.current++;
+    push({ mine: true }, addressFor(next));
     setCode(next);
     setPhase(then);
+    setVisit(false);
   }, []);
 
   const goBack = () => {
-    if (pushed.current) return history.back();
+    if (here().at) return history.back();
     const previous = code ? code.slice(0, -1) : null;
-    history.replaceState(null, "", previous === null ? "/" : `/?a=${previous}`);
+    history.replaceState({ at: 0 }, "", addressFor(previous));
     setCode(previous);
     setPhase(phaseFor(previous));
+  };
+
+  // Only a world the visitor walked to here is kept, so opening a friend's link never replaces their own.
+  const answer = (index: number) => {
+    const next = `${code}${index}`;
+    if (next.length === 5) {
+      save(next);
+      setSaved(next);
+    }
+    go(next, "reply");
   };
 
   const advance = useCallback(() => {
@@ -114,22 +131,27 @@ export default function Journey({ shared }: Props) {
     if (phase === "arrive") setPhase("result");
   }, [phase, code]);
 
-  useEffect(() => {
-    if (phase !== "reply" && phase !== "arrive") return;
-    const timer = setTimeout(advance, phase === "reply" ? REPLY_MS : ARRIVE_MS);
-    return () => clearTimeout(timer);
-  }, [phase, advance]);
+  // Resting is a step of its own, so the phone's back button returns to the world and not to a question.
+  const rest = () => {
+    push({ mine: here().mine, rest: true });
+    setPhase("rest");
+  };
+  const leaveRest = useCallback(() => (here().rest ? stepBack() : setPhase("result")), []);
 
   useEffect(() => {
-    if (phase === "result" && !shared && code) save(code);
     window.scrollTo(0, 0);
     main.current?.querySelector<HTMLElement>("h1")?.focus({ preventScroll: true });
-  }, [phase, code, shared]);
+  }, [phase, code]);
 
   const soundButton = (
-    <button className="quiet" aria-pressed={sound.on} onClick={sound.toggle}>
-      {sound.on ? "ปิดเสียง" : "เปิดเสียงธรรมชาติ"}
-    </button>
+    <span className="sound">
+      <button className="quiet" onClick={sound.toggle}>
+        {sound.on ? "ปิดเสียง" : "เปิดเสียงธรรมชาติ"}
+      </button>
+      <span className="note" role="status">
+        {sound.failed && "เปิดเสียงไม่ได้ ลองแตะอีกครั้งนะ"}
+      </span>
+    </span>
   );
   const question = questions[answers.length];
 
@@ -173,7 +195,7 @@ export default function Journey({ shared }: Props) {
             </p>
             <div className="foot choices">
               {question.choices.map((choice, index) => (
-                <button key={choice.id} onClick={() => go(`${code}${index}`, "reply")}>
+                <button key={choice.id} onClick={() => answer(index)}>
                   {th(choice.text)}
                 </button>
               ))}
@@ -188,16 +210,12 @@ export default function Journey({ shared }: Props) {
         )}
 
         {(phase === "reply" || phase === "arrive") && (
-          <button className="line" onClick={advance}>
-            <span role="status">
-              <Phrases>{phase === "reply" ? (answers[answers.length - 1]?.reply ?? "") : arrivalLine}</Phrases>
-            </span>
-          </button>
+          <Line text={phase === "reply" ? (answers[answers.length - 1]?.reply ?? "") : arrivalLine} onDone={advance} />
         )}
 
         {phase === "result" && result && (
           <>
-            {shared ? <p className="from">มีคนอยากให้คุณแวะมาพักที่นี่</p> : <p className="chapter">ถึงปลายทาง</p>}
+            {visit ? <p className="from">มีคนอยากให้คุณแวะมาพักที่นี่</p> : <p className="chapter">ถึงปลายทาง</p>}
             <h1 className="world" tabIndex={-1}>
               {result.worldName}
             </h1>
@@ -209,10 +227,10 @@ export default function Journey({ shared }: Props) {
                 <Phrases>{result.comfort}</Phrases>
               </p>
               <div className="row">
-                <button className="go" onClick={() => setPhase("rest")}>
+                <button className="go" onClick={rest}>
                   นั่งพักที่นี่
                 </button>
-                {shared ? (
+                {visit ? (
                   <a className="quiet" href="/">
                     ไปหาโลกของคุณ
                   </a>
@@ -224,15 +242,15 @@ export default function Journey({ shared }: Props) {
           </>
         )}
 
-        {phase === "rest" && <Rest land={land} onLeave={() => setPhase("result")} />}
+        {phase === "rest" && <Rest land={land} onLeave={leaveRest} />}
       </main>
 
       {phase === "result" && result && (
-        <section className="more" style={{ background: land.current?.groundColour }}>
+        <section className="more" style={{ background: groundColourFor(ids, world) }}>
           <div>
             {answers.length === 5 && (
               <>
-                <h2>{shared ? "โลกนี้ก่อตัวจาก" : "โลกนี้ก่อตัวจากสิ่งที่คุณเลือก"}</h2>
+                <h2>{visit ? "โลกนี้ก่อตัวจาก" : "โลกนี้ก่อตัวจากสิ่งที่คุณเลือก"}</h2>
                 <ul>
                   {answers.map((answer) => (
                     <li key={answer.id}>{th(answer.text)}</li>
@@ -252,12 +270,12 @@ export default function Journey({ shared }: Props) {
             <p>{th(result.untold)}</p>
             <h2>ก้าวเล็ก ๆ สำหรับวันนี้</h2>
             <p>{th(result.smallStep)} ถ้ายังไม่ไหว ไว้วันอื่นก็ได้</p>
-            {!shared && <Install />}
+            {!visit && <Install />}
             <p className="care">
               ถ้าช่วงนี้หนักเกินกว่าจะอยู่กับมันคนเดียว มีคนพร้อมฟังคุณที่สายด่วนสุขภาพจิต <a href="tel:1323">1323</a> โทรฟรี ตลอด 24 ชั่วโมง
             </p>
             <div className="row">
-              {shared ? (
+              {visit ? (
                 <a className="quiet" href="/">
                   ไปหาโลกของคุณ
                 </a>
@@ -310,6 +328,9 @@ function useLand(
       last = performance.now(),
       waited = 0,
       first = true;
+    const wake = () => {
+      if (!frame && !document.hidden) frame = requestAnimationFrame(loop);
+    };
     const fit = () => {
       const ratio = Math.min(devicePixelRatio || 1, 2);
       width = view.clientWidth;
@@ -320,50 +341,65 @@ function useLand(
       place.current();
       scene.draw(context, width, height, last / 1000);
     };
-    // Raise the ground on short screens, so the first choice never sits on the traveller.
     place.current = () => {
-      const foot = main.current?.querySelector<HTMLElement>(".foot");
       if (!height) return;
-      if (!foot) {
-        // Nothing to read down there, so let the land fill the screen.
-        scene.frontTo = 0.76;
-        return;
-      }
       const unit = Math.min(width, 620, height * 0.75) / 375;
-      const top = foot.getBoundingClientRect().top + scrollY;
-      scene.frontTo = Math.max(0.36, Math.min(0.74, (top - 24 * unit) / height));
+      // On short screens the words reach below the upper sky, so the shade follows them down.
+      const words = [...(main.current?.querySelectorAll<HTMLElement>("h1, .sub, .say") ?? [])];
+      const low = Math.max(0, ...words.map((word) => word.getBoundingClientRect().bottom + scrollY));
+      scene.shadeTo = Math.min(1, Math.max(SHADE, (low + 8 * unit) / height));
+      // Raise the ground on short screens, so the first choice never sits on the traveller.
+      // With nothing to read down there, the land fills the screen.
+      const foot = main.current?.querySelector<HTMLElement>(".foot");
+      const top = foot ? foot.getBoundingClientRect().top + scrollY : 0;
+      scene.frontTo = foot ? Math.max(0.36, Math.min(0.74, (top - 24 * unit) / height)) : 0.76;
+      wake();
     };
     const loop = (now: number) => {
-      frame = requestAnimationFrame(loop);
-      const elapsed = Math.min((now - last) / 1000, 0.1);
-      last = now;
-      waited += elapsed;
-      if (waited < 1 / 32 || scrollY > height) return;
+      frame = 0;
       scene.still = motion.matches;
+      // With reduced motion nothing moves, so one picture lasts until something changes.
+      if (!scene.still) wake();
+      waited += Math.min((now - last) / 1000, 0.1);
+      last = now;
+      if (!scene.still && (waited < 1 / 32 || scrollY > height)) return;
       if (first) scene.snap();
       first = false;
       scene.step(waited);
       scene.draw(context, width, height, now / 1000);
       waited = 0;
     };
+    // A hidden tab has nobody to paint for.
+    const seen = () => {
+      cancelAnimationFrame(frame);
+      frame = 0;
+      last = performance.now();
+      wake();
+    };
     const resize = new ResizeObserver(fit);
     resize.observe(view);
     fit();
-    frame = requestAnimationFrame(loop);
+    wake();
+    document.addEventListener("visibilitychange", seen);
+    motion.addEventListener("change", wake);
     void document.fonts.ready.then(() => place.current());
     return () => {
+      place.current = () => {};
       cancelAnimationFrame(frame);
       resize.disconnect();
+      document.removeEventListener("visibilitychange", seen);
+      motion.removeEventListener("change", wake);
     };
   }, [canvas, main]);
 
-  useEffect(() => place.current(), [phase, key]);
+  useEffect(() => place.current(), [phase, key, world]);
   return land;
 }
 
 function useAmbience(ids: string[], world: NatureResult["id"] | undefined) {
   const player = useRef<Ambience | null>(null);
   const [on, setOn] = useState(false);
+  const [failed, setFailed] = useState(false);
   const key = ids.join();
   useEffect(() => {
     player.current ??= new Ambience();
@@ -378,12 +414,62 @@ function useAmbience(ids: string[], world: NatureResult["id"] | undefined) {
       player.current = null;
     };
   }, []);
-  const toggle = () => {
-    if (on) player.current?.stop();
-    else void player.current?.start();
-    setOn(!on);
+  // The button only says the sound is on once it really plays.
+  const toggle = async () => {
+    setFailed(false);
+    if (on) {
+      player.current?.stop();
+      return setOn(false);
+    }
+    const playing = (await player.current?.start().catch(() => false)) ?? false;
+    if (!playing) player.current?.stop();
+    setOn(playing);
+    setFailed(!playing);
   };
-  return { on, toggle };
+  return { on, failed, toggle };
+}
+
+/** One line of the walk. It moves on by itself, and waits while someone is still with it. */
+function Line({ text, onDone }: { text: string; onDone: () => void }) {
+  const button = useRef<HTMLButtonElement>(null);
+  const left = useRef(lingerFor(text));
+  const [holds, setHolds] = useState({ over: false, down: false, keys: false });
+  const held = holds.over || holds.down || holds.keys;
+  const hold = (more: Partial<typeof holds>) => setHolds((now) => ({ ...now, ...more }));
+
+  useEffect(() => button.current?.focus({ preventScroll: true }), []);
+  useEffect(() => {
+    if (held) return;
+    const from = performance.now();
+    const timer = setTimeout(onDone, Math.max(left.current, 900));
+    return () => {
+      clearTimeout(timer);
+      left.current -= performance.now() - from;
+    };
+  }, [held, onDone]);
+
+  return (
+    <button
+      ref={button}
+      className="line"
+      onClick={onDone}
+      onFocus={(event) => hold({ keys: event.currentTarget.matches(":focus-visible") })}
+      onBlur={() => hold({ keys: false })}
+      onPointerDown={() => hold({ down: true })}
+      onPointerUp={() => hold({ down: false })}
+      onPointerCancel={() => hold({ down: false })}
+      onPointerLeave={() => hold({ down: false })}
+    >
+      <span
+        role="status"
+        className="say"
+        onPointerEnter={(event) => event.pointerType === "mouse" && hold({ over: true })}
+        onPointerLeave={() => hold({ over: false })}
+      >
+        <Phrases>{text}</Phrases>
+      </span>
+    </button>
+  );
 }
 
 function Rest({ land, onLeave }: { land: RefObject<Land | null>; onLeave: () => void }) {
@@ -416,8 +502,10 @@ function Rest({ land, onLeave }: { land: RefObject<Land | null>; onLeave: () => 
   }, [land, onLeave]);
   return (
     <button className="line rest" onClick={onLeave} autoFocus>
-      <span key={text} role="status">
-        {th(text)}
+      <span role="status">
+        <span key={text} className="say">
+          {th(text)}
+        </span>
       </span>
       <small>แตะเมื่ออยากกลับ</small>
     </button>
@@ -426,9 +514,33 @@ function Rest({ land, onLeave }: { land: RefObject<Land | null>; onLeave: () => 
 
 function Keep({ result, code }: { result: NatureResult; code: string }) {
   const picture = `/result-image/${result.id}?a=${code}`;
+  const sheet = useRef<HTMLDialogElement>(null);
   const [file, setFile] = useState<File | null>(null);
   const [showing, setShowing] = useState(false);
   const [note, setNote] = useState("");
+
+  // The picture is a step of its own, so the phone's back button closes it.
+  useEffect(() => {
+    const follow = () => {
+      const box = sheet.current!;
+      if (here().sheet === box.open) return;
+      if (box.open) box.close();
+      else box.showModal();
+      setShowing(box.open);
+    };
+    follow();
+    addEventListener("popstate", follow);
+    return () => removeEventListener("popstate", follow);
+  }, []);
+  const show = () => {
+    push({ mine: here().mine, sheet: true });
+    sheet.current?.showModal();
+    setShowing(true);
+  };
+  const shut = () => {
+    setShowing(false);
+    if (here().sheet) stepBack();
+  };
 
   // Ready before the tap: phones only open the share sheet straight after one.
   useEffect(() => {
@@ -452,7 +564,7 @@ function Keep({ result, code }: { result: NatureResult; code: string }) {
       }
     }
     // In-app browsers such as LINE and Instagram ignore downloads, so show the picture to press and hold.
-    if (!file || touch) return setShowing(true);
+    if (!file || touch) return show();
     const link = document.createElement("a");
     link.href = URL.createObjectURL(file);
     link.download = file.name;
@@ -491,16 +603,14 @@ function Keep({ result, code }: { result: NatureResult; code: string }) {
           {note}
         </p>
       )}
-      {showing && (
-        <div className="sheet" role="dialog" aria-modal="true" aria-label="ภาพโลกของคุณ">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={picture} alt={`${result.worldName} ${result.quote}`} />
-          <p>กดค้างที่ภาพเพื่อบันทึก</p>
-          <button className="go" autoFocus onClick={() => setShowing(false)}>
-            กลับไปโลกของคุณ
-          </button>
-        </div>
-      )}
+      <dialog ref={sheet} className="sheet" aria-label="ภาพโลกของคุณ" onClose={shut}>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        {showing && <img src={picture} alt={`${result.worldName} ${result.quote}`} />}
+        <p>กดค้างที่ภาพเพื่อบันทึก</p>
+        <button className="go" onClick={() => sheet.current?.close()}>
+          กลับไปโลกของคุณ
+        </button>
+      </dialog>
     </>
   );
 }

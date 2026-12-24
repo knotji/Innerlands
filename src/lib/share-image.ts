@@ -2,6 +2,7 @@ import path from "node:path";
 import { createCanvas, GlobalFonts, type Canvas } from "@napi-rs/canvas";
 import { results } from "@/data/quiz";
 import { Land, paintGrain } from "@/lib/land";
+import { Limiter, Recent } from "@/lib/limits";
 import { decodeAnswers, getNatureResult } from "@/lib/personality";
 import { siteDescription, siteName, siteUrl } from "@/lib/site";
 import { wrapThai } from "@/lib/thai";
@@ -87,7 +88,33 @@ export function renderShareImage(world: NatureWorldId | null, shape: Shape, code
   return canvas.toBuffer("image/jpeg", 90);
 }
 
-export function imageResponse(picture: Buffer) {
+/** Every picture drawn lately. One is about 320 KB, so 200 of them stay under 70 MB. */
+export const pictures = new Recent<Buffer>(200);
+/** Drawing takes a third of a second of the only processor, so one address may ask for 30 new ones in ten minutes. */
+export const renders = new Limiter(30, 10 * 60_000);
+
+// The host's edge writes x-real-ip itself; the last x-forwarded-for entry is the one the nearest proxy added.
+const addressOf = (request: Request) =>
+  request.headers.get("x-real-ip")?.trim() || request.headers.get("x-forwarded-for")?.split(",").pop()?.trim() || "unknown";
+
+/** Answers a request for a picture: drawn once, then served from memory. */
+export function sharePicture(request: Request, world: NatureWorldId | null, shape: Shape): Response {
+  const asked = new URL(request.url).searchParams.get("a");
+  // Anything but this world's own five answers gets the plain picture, so a made-up code is never a new drawing.
+  const code = world && answersFor(world, asked) ? asked : null;
+  const key = `${shape}/${world ?? "home"}/${code ?? ""}`;
+  let picture = pictures.get(key);
+  if (!picture) {
+    const wait = renders.wait(addressOf(request));
+    if (wait)
+      return new Response("Too many requests", {
+        status: 429,
+        headers: { "Retry-After": String(wait), "Cache-Control": "no-store" }
+      });
+    picture = renderShareImage(world, shape, code);
+    pictures.set(key, picture);
+  }
+  // Not immutable: a new release may redraw the same address.
   return new Response(new Uint8Array(picture), {
     headers: { "Content-Type": "image/jpeg", "Cache-Control": "public, max-age=86400" }
   });

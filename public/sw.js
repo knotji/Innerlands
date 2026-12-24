@@ -43,8 +43,12 @@ async function open(event, url) {
     const page = await caches.match("/");
     if (!page) return undefined;
     if (url.pathname === "/") return page;
-    // Someone else's world is not saved, but its answers rebuild it.
-    if (url.pathname.startsWith("/result/")) return Response.redirect(`/${url.search}`);
+    // Someone else's world is not saved, but its answers rebuild it. The mark says it came from a friend,
+    // so the page shows it as a visit and keeps the visitor's own world.
+    if (url.pathname.startsWith("/result/")) {
+      const answers = url.searchParams.get("a");
+      return Response.redirect(answers ? `/?a=${encodeURIComponent(answers)}&from=friend` : "/");
+    }
     return undefined;
   };
   const online = fetch(event.request).then((response) => {
@@ -81,6 +85,8 @@ addEventListener("activate", (event) => {
 addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
   if (event.request.method !== "GET" || url.origin !== location.origin) return;
+  // The host's health check and anything else under /api/ always goes to the server.
+  if (url.pathname.startsWith("/api/")) return;
   if (event.request.mode === "navigate") event.respondWith(open(event, url));
   else if (url.pathname.startsWith("/_next/static/"))
     event.respondWith(caches.match(url.pathname).then((file) => file ?? fetch(event.request)));

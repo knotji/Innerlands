@@ -39,19 +39,32 @@ export class Ambience {
     }
   }
 
+  /** Resolves to whether the sound is really playing: phones may refuse to wake it. */
   async start() {
     this.on = true;
     this.quiet();
+    try {
+      // On an iPhone this keeps the sound playing with the ringer switch off.
+      const session = (navigator as Navigator & { audioSession?: { type: string } }).audioSession;
+      if (session) session.type = "playback";
+    } catch {
+      /* older phones: the ringer switch decides */
+    }
     if (!this.context) this.build();
     const context = this.context!;
     await context.resume();
     // Turned off again, or left, while the browser was still waking up.
-    if (!this.on || this.context !== context) return;
+    if (!this.on || this.context !== context) return false;
+    if (context.state !== "running") {
+      this.on = false;
+      return false;
+    }
     if (this.sounds) this.set(this.sounds);
     this.master.gain.cancelScheduledValues(context.currentTime);
     this.master.gain.setTargetAtTime(1.6, context.currentTime, 0.8);
     this.quiet();
     for (const call of CALLS) this.wait(call, some(0.15, 0.6));
+    return true;
   }
 
   stop() {

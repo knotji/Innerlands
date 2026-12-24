@@ -197,6 +197,14 @@ function paletteFor(choiceIds: string[], world?: NatureWorldId): Palette {
   return place ? now.map((colour, i) => mix(colour, place[i], i === 3 ? 0.4 : 0.22)) : now;
 }
 
+/** The colour the bottom of the picture ends in, so the page below can continue it. */
+export const groundColourFor = (choiceIds: string[], world?: NatureWorldId) =>
+  css(mix(paletteFor(choiceIds, world)[3], [0, 0, 0], 0.2));
+
+/** How far down the sky shade stays dark when no words reach lower, as a share of the canvas. */
+export const SHADE = 0.2856;
+const SHADE_FADE = 0.1344;
+
 /** Fills RGBA pixels with film grain. */
 export function paintGrain(data: Uint8ClampedArray) {
   for (let i = 0; i < data.length; i += 4) {
@@ -211,6 +219,9 @@ export class Land {
   /** Height of the near ground, as a share of the canvas. Screens raise it so text never covers the traveller. */
   front = 0.615;
   frontTo = 0.615;
+  /** How far down the words reach, as a share of the canvas. Short screens lower it so the shade follows them. */
+  shade = SHADE;
+  shadeTo = SHADE;
   /** 0 to 1. The lights swell with it while the traveller breathes. */
   breath = 0;
   private now: Features = {};
@@ -242,11 +253,7 @@ export class Land {
     this.dark = this.darkTo;
     this.walk = this.walkTo;
     this.front = this.frontTo;
-  }
-
-  /** The colour the bottom of the picture ends in, so the page below can continue it. */
-  get groundColour() {
-    return css(mix(this.paletteTo[3], [0, 0, 0], 0.2));
+    this.shade = this.shadeTo;
   }
 
   step(dt: number) {
@@ -260,6 +267,7 @@ export class Land {
     this.dark += (this.darkTo - this.dark) * k;
     this.walk += (this.walkTo - this.walk) * (this.still ? 1 : k * 0.7);
     this.front += (this.frontTo - this.front) * k;
+    this.shade += (this.shadeTo - this.shade) * k;
   }
 
   /** What stands right beside the viewer: dark and large, thick at the sides, so the middle stays open. */
@@ -906,14 +914,17 @@ export class Land {
     x.fillStyle = g;
     x.fillRect(0, H * (F0 - 0.015), W, H);
     this.close(x, W, H, T, u);
-    // Shade the upper sky, so the words there stay readable in the brightest worlds.
-    const shade = mix(top, [0, 0, 0], 0.5);
-    g = x.createLinearGradient(0, 0, 0, H * 0.42);
+    // Shade the sky behind the words, so they stay readable in the brightest worlds. Where they reach lower
+    // than usual the horizon and the sun are behind them, so the shade keeps its full strength all the way down.
+    const shade = mix(top, [0, 0, 0], 0.5),
+      end = this.shade + SHADE_FADE,
+      deep = Math.min(1, (this.shade - SHADE) / 0.02);
+    g = x.createLinearGradient(0, 0, 0, H * end);
     g.addColorStop(0, css(shade, 0.68));
-    g.addColorStop(0.68, css(shade, 0.62));
+    g.addColorStop(this.shade / end, css(shade, 0.62 + 0.06 * deep));
     g.addColorStop(1, css(shade, 0));
     x.fillStyle = g;
-    x.fillRect(0, 0, W, H * 0.42);
+    x.fillRect(0, 0, W, H * end);
     const film = this.grain && x.createPattern(this.grain, "repeat");
     if (film) {
       x.fillStyle = film;
