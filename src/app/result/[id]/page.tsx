@@ -18,12 +18,14 @@ async function read({ params, searchParams }: Props) {
 export async function generateMetadata(props: Props): Promise<Metadata> {
   const { result, code } = await read(props);
   const title = `${result.worldName} | ${siteName}`;
+  // A search result needs more than the one line a link preview shows.
+  const search = `${result.quote} ${result.comfort} หนึ่งใน 12 โลกของ${siteName}`;
   const image = { url: `/og/${result.id}${code ? `?a=${code}` : ""}`, width: 1200, height: 630, alt: result.worldName };
   return {
     title,
-    description: result.quote,
+    description: search,
     alternates: { canonical: `/result/${result.id}` },
-    openGraph: { title, description: result.quote, siteName, locale: "th_TH", type: "website", images: [image] },
+    openGraph: { title, description: result.quote, siteName, url: `/result/${result.id}${code ? `?a=${code}` : ""}`, locale: "th_TH", type: "website", images: [image] },
     twitter: { card: "summary_large_image", title, description: result.quote, images: [image] }
   };
 }

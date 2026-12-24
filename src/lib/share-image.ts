@@ -4,6 +4,7 @@ import { results } from "@/data/quiz";
 import { Land, paintGrain } from "@/lib/land";
 import { Limiter, Recent } from "@/lib/limits";
 import { decodeAnswers, getNatureResult } from "@/lib/personality";
+import { drawQr } from "@/lib/qr";
 import { siteDescription, siteName, siteUrl } from "@/lib/site";
 import { wrapThai } from "@/lib/thai";
 import type { NatureWorldId } from "@/types/quiz";
@@ -82,9 +83,24 @@ export function renderShareImage(world: NatureWorldId | null, shape: Shape, code
   const nameSize = Math.min(37, Math.floor((37 * (W - left * 2)) / context.measureText(name).width));
   const next = write(name, 84, nameSize, 400, 1.4, W - left * 2);
   write(result ? result.quote : siteDescription, next - 8, 17.5, 400, 1.75, W - left * 2);
-  if (result) write(result.comfort, H * 0.795, 16.5, 400, 1.75, W - left * 2);
-  context.globalAlpha = 0.75;
-  write(`${siteName}  ${new URL(siteUrl).host}`, H - 34, 12.5, 400, 1, W - left * 2);
+  // The way back is a code to scan, since nobody can tap an address inside a picture. It leads to this world's own page.
+  // 246 px gives squares of 6 px, which a second phone's camera reads from this picture on a screen.
+  const QR = 246;
+  const foot = H - 50;
+  const qrTop = Math.round(foot * scale) + 8 - QR;
+  if (result) {
+    // The comforting words stay on the dark ground, in the room left of the code, and end above the site's name.
+    const room = W - left * 2 - QR / scale - 12;
+    context.font = `400 16.5px ${FAMILY}`;
+    const lines = wrapThai(result.comfort, (candidate) => context.measureText(candidate).width <= room).length;
+    write(result.comfort, Math.min(H * 0.795, foot - 26 - (lines - 1) * 16.5 * 1.75), 16.5, 400, 1.75, room);
+  }
+  context.globalAlpha = 0.8;
+  write(`${siteName}  ${new URL(siteUrl).host}`, foot, 12.5, 400, 1, W - left * 2);
+  context.globalAlpha = 1;
+  // Drawn in real pixels: a square that lands between two pixels is what makes a phone camera give up.
+  context.setTransform(1, 0, 0, 1, 0, 0);
+  drawQr(context, result ? `${siteUrl}/result/${result.id}` : siteUrl, width - Math.round(left * scale) - QR, qrTop, QR, "#15211f", "#fbf7ec");
   return canvas.toBuffer("image/jpeg", 90);
 }
 

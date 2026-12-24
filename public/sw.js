@@ -2,8 +2,10 @@
  * Keeps the walk working without internet. The whole journey runs in the page, so one copy of "/" and
  * the files it loads is enough. Only the share pictures still need the server.
  */
-const CACHE = "innerlands-1";
+const CACHE = "innerlands-2";
 const PATIENCE = 4000;
+// Other pages worth opening without internet. Each is saved beside "/" with the files it loads.
+const PAGES = ["/about"];
 
 const assetsIn = (text) => [...new Set(text.match(/\/_next\/static\/[^"'\\\s)?]+/g) ?? [])];
 
@@ -14,6 +16,13 @@ async function keep(response) {
   const before = await (await cache.match("/"))?.text();
   if (html === before) return;
   const wanted = assetsIn(html);
+  const pages = [];
+  for (const path of PAGES) {
+    const page = await fetch(path).catch(() => null);
+    if (!page?.ok) continue;
+    wanted.push(...assetsIn(await page.clone().text()));
+    pages.push([path, page]);
+  }
   const store = async (url) => {
     if (await cache.match(url)) return;
     const file = await fetch(url);
@@ -29,6 +38,7 @@ async function keep(response) {
     await Promise.all(fonts.map(store));
     wanted.push(...fonts);
   }
+  for (const [path, page] of pages) await cache.put(path, page);
   await cache.put("/", response);
   // A page opened from the previous copy may still be loading its files, so those stay one round longer.
   const alive = new Set([...wanted, ...assetsIn(before ?? "")]);
@@ -43,6 +53,7 @@ async function open(event, url) {
     const page = await caches.match("/");
     if (!page) return undefined;
     if (url.pathname === "/") return page;
+    if (PAGES.includes(url.pathname)) return caches.match(url.pathname);
     // Someone else's world is not saved, but its answers rebuild it. The mark says it came from a friend,
     // so the page shows it as a visit and keeps the visitor's own world.
     if (url.pathname.startsWith("/result/")) {

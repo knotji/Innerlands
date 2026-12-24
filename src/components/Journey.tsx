@@ -1,7 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import Link from "next/link";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 import Install, { useOffline } from "@/components/Install";
+import Leave, { useInApp } from "@/components/Leave";
 import { arrivalLine, questions } from "@/data/quiz";
 import { Ambience } from "@/lib/ambience";
 import { groundColourFor, Land, paintGrain, SHADE } from "@/lib/land";
@@ -62,14 +64,15 @@ const tell = (what: string, once = true) => {
 };
 
 /** Breaks lines only between phrases, never inside one. */
-const Phrases = ({ children }: { children: string }) =>
-  th(children)
-    .split(" ")
-    .map((phrase, index) => (
-      <span key={index} className="phrase">
-        {phrase}{" "}
-      </span>
-    ));
+const parts = (text: string) => th(text).split(" ");
+const turn = (n: number) => ({ "--n": n }) as CSSProperties;
+/** Breaks lines only between phrases, never inside one. With `from`, each phrase arrives in its turn. */
+const Phrases = ({ children, from }: { children: string; from?: number }) =>
+  parts(children).map((phrase, index) => (
+    <span key={index} className="phrase" style={from === undefined ? undefined : turn(from + index)}>
+      {phrase}{" "}
+    </span>
+  ));
 
 export default function Journey({ shared }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -79,6 +82,7 @@ export default function Journey({ shared }: Props) {
   const [saved, setSaved] = useState<string | null>(null);
   // A world that came in a link is a visit: shown as someone else's, and never kept as the visitor's own.
   const [visit, setVisit] = useState(Boolean(shared));
+  const [met, setMet] = useState("");
 
   const step = `${phase}${code}`;
   const firstStep = useRef(step);
@@ -168,11 +172,27 @@ export default function Journey({ shared }: Props) {
     </span>
   );
   const question = questions[answers.length];
+  // At the journey's end the words arrive phrase by phrase: the world's name, its line, then the comfort. All within about four seconds.
+  const comfortAt = result ? 4 + parts(result.quote).length : 0;
+  const turns = result ? comfortAt + parts(result.comfort).length : 0;
+  const pace = phase === "result" && result ? ({ "--end": turns, "--step": `${Math.min(0.42, 2.8 / turns).toFixed(3)}s` } as CSSProperties) : undefined;
+  // Only the first arrival at a world is slow. Coming back from resting, everything is simply there.
+  const arrived = `${result?.id}/${code}`;
+  const fresh = met !== arrived;
+  const shown = useRef("");
+  useEffect(() => {
+    // Leaving early, to rest for instance, counts as having arrived.
+    if (phase !== "result" || !result) return void (shown.current && setMet(shown.current));
+    shown.current = arrived;
+    if (met === arrived) return;
+    const timer = setTimeout(() => setMet(arrived), 5000);
+    return () => clearTimeout(timer);
+  }, [phase, result, met, arrived]);
 
   return (
     <>
       <canvas ref={canvas} className="land" aria-hidden="true" />
-      <main ref={main} key={step} className={step === firstStep.current ? undefined : "fade"}>
+      <main ref={main} key={step} className={step === firstStep.current ? undefined : "fade"} style={pace}>
         {phase === "intro" && (
           <>
             <h1 className="name" tabIndex={-1}>
@@ -192,8 +212,12 @@ export default function Journey({ shared }: Props) {
                   </button>
                 )}
               </div>
+              <Leave />
               <p className="note">ไม่มีคำตอบที่ผิด ตอบตามใจได้เลย ที่นี่เป็นที่พักใจ ไม่ใช่การประเมินทางจิตวิทยา</p>
               {soundButton}
+              <p className="tiny">
+                <Link href="/about">โลกข้างในคืออะไร</Link>
+              </p>
             </div>
           </>
         )}
@@ -229,18 +253,29 @@ export default function Journey({ shared }: Props) {
 
         {phase === "result" && result && (
           <>
-            {visit ? <p className="from">มีคนอยากให้คุณแวะมาพักที่นี่</p> : <p className="chapter">ถึงปลายทาง</p>}
+            {visit ? (
+              <p className="from phrase" style={fresh ? turn(0) : undefined}>
+                {/* Without answers in the address nobody sent this: it was found in a search, a list or a QR code. */}
+                {code || !shared ? "มีคนอยากให้คุณแวะมาพักที่นี่" : "หนึ่งในสิบสองโลกของโลกข้างใน"}
+              </p>
+            ) : (
+              <p className="chapter phrase" style={fresh ? turn(0) : undefined}>
+                ถึงปลายทาง
+              </p>
+            )}
             <h1 className="world" tabIndex={-1}>
-              {result.worldName}
+              <span className="phrase" style={fresh ? turn(1) : undefined}>
+                {result.worldName}
+              </span>
             </h1>
             <p className="sub">
-              <Phrases>{result.quote}</Phrases>
+              <Phrases from={fresh ? 3 : undefined}>{result.quote}</Phrases>
             </p>
             <div className="foot">
               <p className="comfort">
-                <Phrases>{result.comfort}</Phrases>
+                <Phrases from={fresh ? comfortAt : undefined}>{result.comfort}</Phrases>
               </p>
-              <div className="row">
+              <div className={fresh ? "row late" : "row"}>
                 <button className="go" onClick={rest}>
                   นั่งพักที่นี่
                 </button>
@@ -285,9 +320,6 @@ export default function Journey({ shared }: Props) {
             <h2>ก้าวเล็ก ๆ สำหรับวันนี้</h2>
             <p>{th(result.smallStep)} ถ้ายังไม่ไหว ไว้วันอื่นก็ได้</p>
             {!visit && <Install />}
-            <p className="care">
-              ถ้าช่วงนี้หนักเกินกว่าจะอยู่กับมันคนเดียว มีคนพร้อมฟังคุณที่สายด่วนสุขภาพจิต <a href="tel:1323">1323</a> โทรฟรี ตลอด 24 ชั่วโมง
-            </p>
             <div className="row">
               {visit ? (
                 <a className="quiet" href="/">
@@ -300,6 +332,9 @@ export default function Journey({ shared }: Props) {
               )}
               {soundButton}
             </div>
+            <p className="tiny">
+              ถ้าช่วงนี้หนักเกินกว่าจะอยู่กับมันคนเดียว มีคนพร้อมฟังคุณที่สายด่วนสุขภาพจิต <a href="tel:1323">1323</a> โทรฟรี ตลอด 24 ชั่วโมง
+            </p>
           </div>
         </section>
       )}
@@ -527,11 +562,13 @@ function Rest({ land, onLeave }: { land: RefObject<Land | null>; onLeave: () => 
 }
 
 function Keep({ result, code }: { result: NatureResult; code: string }) {
-  const picture = `/result-image/${result.id}?a=${code}`;
+  // v changes when the picture itself changes, so nobody is served yesterday's from their browser's memory.
+  const picture = `/result-image/${result.id}?a=${code}&v=2`;
   const sheet = useRef<HTMLDialogElement>(null);
   const [file, setFile] = useState<File | null>(null);
   const [showing, setShowing] = useState(false);
   const [note, setNote] = useState("");
+  const inside = useInApp();
 
   // The picture is a step of its own, so the phone's back button closes it.
   useEffect(() => {
@@ -619,8 +656,8 @@ function Keep({ result, code }: { result: NatureResult; code: string }) {
       )}
       <dialog ref={sheet} className="sheet" aria-label="ภาพโลกของคุณ" onClose={shut}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        {showing && <img src={picture} alt={`${result.worldName} ${result.quote}`} />}
-        <p>กดค้างที่ภาพเพื่อบันทึก</p>
+        {showing && <img src={picture} width={1080} height={1920} alt={`${result.worldName} ${result.quote}`} onError={() => (sheet.current?.close(), setNote("ตอนนี้วาดภาพให้ไม่ทัน อีกสักครู่ลองใหม่นะ"))} />}
+        <p>{inside ? "กดค้างที่ภาพเพื่อบันทึก ถ้าเก็บไม่ได้ แคปหน้าจอนี้ไว้แทนได้นะ" : "กดค้างที่ภาพเพื่อบันทึก"}</p>
         <button className="go" onClick={() => sheet.current?.close()}>
           กลับไปโลกของคุณ
         </button>

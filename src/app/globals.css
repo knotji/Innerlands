@@ -128,6 +128,10 @@ html[data-wait] main {
   line-height: 1.65;
 }
 
+button,
+a {
+  touch-action: manipulation;
+}
 button {
   padding: 0;
   border: 0;
@@ -256,19 +260,100 @@ a:focus-visible {
 .more li {
   padding: 2px 0;
 }
-.care {
-  margin: 36px 0 12px;
-  padding-top: 18px;
+/* The hotline is always there, in small print, without being the loudest thing on a calm page. */
+.tiny {
+  margin-top: 14px;
+  font-size: 13px;
+  line-height: 1.7;
+}
+.tiny a {
+  position: relative;
+  margin: 0 -10px;
+  padding: 15px 10px;
+}
+.more .tiny {
+  margin-top: 26px;
+  padding-top: 16px;
   border-top: 1px solid var(--rule);
 }
-.care a {
-  position: relative;
-  margin: 0 -4px;
-  padding: 8px 4px;
-  color: var(--lantern);
+.leave {
+  margin-top: 12px;
+  font-size: 14.5px;
+  line-height: 1.65;
+}
+.leave .address {
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+a.go {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
+.about {
+  display: block;
+  min-height: 0;
+  padding-bottom: max(48px, env(safe-area-inset-bottom));
+}
+.about h1 {
+  margin-bottom: 14px;
+  font-size: clamp(30px, 8.6vw, 38px);
+  font-weight: 400;
+  line-height: 1.4;
+}
+.about h2 {
+  margin: 32px 0 4px;
+  font-size: 20px;
+  font-weight: 500;
+  line-height: 1.5;
+}
+.about ol {
+  margin: 0;
+  padding-left: 1.3em;
+}
+.about ul {
+  columns: 2;
+  column-gap: 24px;
+  padding: 0;
+  list-style: none;
+}
+.about li a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+.about .row {
+  margin: 32px 0 10px;
+}
+
+/* At the journey's end the words arrive one phrase after another. --n is a phrase's turn and --step the time between turns. */
+main .phrase[style] {
+  animation: arrive 1s ease-out both;
+  animation-delay: calc(0.3s + var(--n, 0) * var(--step, 0.4s));
+}
+/* What follows the words waits for the last of them. Still there to press, only not yet seen. */
+.late {
+  animation: wait 0.9s ease-out both;
+  animation-delay: calc(0.5s + var(--end, 0) * var(--step, 0.4s));
+}
+/* Hidden outright while it waits: a button nobody can see must not take a tap or the keyboard's focus. */
+@keyframes wait {
+  from {
+    opacity: 0;
+    visibility: hidden;
+  }
+}
+@keyframes arrive {
+  from {
+    opacity: 0;
+    transform: translateY(0.3em);
+  }
 }
 
 .sheet {
+  /* The picture opens from inside the waiting row and must not wait with it. */
+  visibility: visible;
+  overscroll-behavior: contain;
   width: 100%;
   max-width: none;
   height: 100%;
@@ -296,7 +381,9 @@ a:focus-visible {
 
 @media (prefers-reduced-motion: reduce) {
   .fade,
-  .say {
+  .say,
+  main .phrase[style],
+  .late {
     animation: none;
   }
 }
