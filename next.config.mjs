@@ -19,6 +19,10 @@ const policy = [
 const nextConfig = {
   poweredByHeader: false,
   serverExternalPackages: ["@napi-rs/canvas"],
+  // The old address on Vercel sends everyone here, so links shared before the move still open.
+  redirects: async () => [
+    { source: "/:path*", has: [{ type: "host", value: ".*\\.vercel\\.app" }], destination: "https://innerlands.knotji.dev/:path*", permanent: true }
+  ],
   headers: async () => [
     {
       source: "/:path*",

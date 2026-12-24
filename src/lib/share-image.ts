@@ -94,7 +94,7 @@ export const pictures = new Recent<Buffer>(200);
 export const renders = new Limiter(30, 10 * 60_000);
 
 // The host's edge writes x-real-ip itself; the last x-forwarded-for entry is the one the nearest proxy added.
-const addressOf = (request: Request) =>
+export const addressOf = (request: Request) =>
   request.headers.get("x-real-ip")?.trim() || request.headers.get("x-forwarded-for")?.split(",").pop()?.trim() || "unknown";
 
 /** Answers a request for a picture: drawn once, then served from memory. */

@@ -50,6 +50,17 @@ const save = (code: string) => {
   }
 };
 
+/** Tells the server that something happened, as a number only. `once` keeps it to one per browser tab. */
+const tell = (what: string, once = true) => {
+  try {
+    if (once && sessionStorage.getItem(`told.${what}`)) return;
+    if (once) sessionStorage.setItem(`told.${what}`, "1");
+  } catch {
+    return;
+  }
+  void fetch(`/api/count?what=${what}`, { method: "POST", keepalive: true }).catch(() => {});
+};
+
 /** Breaks lines only between phrases, never inside one. */
 const Phrases = ({ children }: { children: string }) =>
   th(children)
@@ -122,6 +133,7 @@ export default function Journey({ shared }: Props) {
     if (next.length === 5) {
       save(next);
       setSaved(next);
+      tell("world", false);
     }
     go(next, "reply");
   };
@@ -137,6 +149,8 @@ export default function Journey({ shared }: Props) {
     setPhase("rest");
   };
   const leaveRest = useCallback(() => (here().rest ? stepBack() : setPhase("result")), []);
+
+  useEffect(() => tell("open"), []);
 
   useEffect(() => {
     window.scrollTo(0, 0);

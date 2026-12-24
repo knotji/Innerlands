@@ -1,0 +1,23 @@
+# Asks the live site every half hour whether it is up. When this fails, GitHub emails the repository owner.
+# GitHub pauses schedules in a repository with no activity for 60 days: press "Enable workflow" under Actions then.
+name: watch
+
+on:
+  schedule:
+    - cron: "17,47 * * * *"
+  workflow_dispatch:
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Ask innerlands.knotji.dev
+        run: |
+          for attempt in 1 2 3; do
+            if body=$(curl -fsS -m 20 https://innerlands.knotji.dev/api/health); then break; fi
+            body=""
+            sleep 30
+          done
+          echo "$body"
+          echo "$body" | jq -e '.ok'
