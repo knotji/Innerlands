@@ -163,7 +163,10 @@ await tap("กลับไปโลกของคุณ");
 check((await until("document.querySelector('h1.world')", 3000)) && (await world()) === name && !/มีคนอยากให้คุณแวะมา/.test(await text()), "and it opens as yours");
 
 console.log("share pictures");
-const id = await page("return [...document.querySelectorAll('dialog img')].map((i)=>i.src)[0] ?? performance.getEntriesByType('resource').map((e)=>e.name).find((n)=>n.includes('/result-image/'))").then((src) => src && new URL(src).pathname.split("/").pop());
+// The page fetches its own picture when the world opens; on a real connection that takes a moment.
+const drawn = "performance.getEntriesByType('resource').map((e)=>e.name).find((n)=>n.includes('/result-image/'))";
+await until(drawn, 8000);
+const id = await page(`return ${drawn}`).then((src) => src && new URL(src).pathname.split("/").pop());
 const picture = async (address) => {
   const response = await fetch(new URL(address, url));
   return { status: response.status, type: response.headers.get("content-type"), size: (await response.arrayBuffer()).byteLength };
