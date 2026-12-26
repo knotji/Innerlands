@@ -58,6 +58,17 @@ describe("share images", () => {
     expect(pictures.size).toBe(before + 1);
   });
 
+  it("discards repeated answer parameters in both picture formats just like the result page", async () => {
+    for (const route of [storyImage, linkImage]) {
+      const plain = await bytes(await call(route, "mist-forest"));
+      const own = await bytes(await call(route, "mist-forest", "?a=00000&v=3"));
+      expect(own.equals(plain)).toBe(false);
+      for (const query of ["?a=00000&a=30103", "?a=00000&a=00000", "?a=&a=00000"]) {
+        expect((await bytes(await call(route, "mist-forest", query))).equals(plain), query).toBe(true);
+      }
+    }
+  });
+
   it("answers made-up and borrowed answers with the plain picture, without drawing anything new", async () => {
     const world = worldOrder[0];
     const other = worldOrder[1];

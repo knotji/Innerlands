@@ -1,8 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import Journey from "@/components/Journey";
-import { results } from "@/data/quiz";
-import { answersFor, isWorld } from "@/lib/share-image";
+import { sharedWorld } from "@/lib/personality";
 import { siteName } from "@/lib/site";
 
 type Props = { params: Promise<{ id: string }>; searchParams: Promise<{ a?: string | string[] }> };
@@ -10,9 +9,7 @@ type Props = { params: Promise<{ id: string }>; searchParams: Promise<{ a?: stri
 async function read({ params, searchParams }: Props) {
   const { id } = await params;
   const { a } = await searchParams;
-  if (!isWorld(id)) notFound();
-  const code = typeof a === "string" && answersFor(id, a) ? a : null;
-  return { result: results[id], code };
+  return sharedWorld(id, a) ?? notFound();
 }
 
 export async function generateMetadata(props: Props): Promise<Metadata> {

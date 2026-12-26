@@ -408,7 +408,14 @@ main .phrase[style] {
   background: #15211f;
   color: inherit;
 }
+.sheet:not([open]) {
+  display: none;
+}
 .sheet[open] {
+  position: fixed;
+  inset: 0;
+  margin: 0;
+  z-index: 10;
   display: flex;
 }
 .sheet img {

@@ -208,6 +208,35 @@ await until("document.querySelector('dialog[open]')", 3000);
 await page("history.back()");
 check((await until("!document.querySelector('dialog[open]')", 2000)) && (await world()) === name, "the back button closes it too");
 
+console.log("a browser without native dialogs");
+const legacy = await send("Page.addScriptToEvaluateOnNewDocument", {
+  source: "for (const key of ['open', 'showModal', 'close']) delete HTMLDialogElement.prototype[key]"
+});
+await at(`/?a=${mine}`);
+check((await world()) === name && await page("return !document.querySelector('dialog[open]') && !HTMLDialogElement.prototype.showModal"), "the saved result opens with the picture closed");
+for (const action of ["Escape", "Back", "button"]) {
+  await tap("เก็บภาพไว้");
+  check(await until("document.querySelector('dialog[open] img')?.naturalWidth > 0 && document.activeElement === document.querySelector('dialog button')"), `fallback picture before ${action}: loaded and focused`);
+  if (action === "Escape") await key("Escape", 27);
+  else if (action === "Back") await page("history.back()");
+  else await tap("กลับไปโลกของคุณ");
+  check((await until("!history.state?.sheet && !document.querySelector('dialog[open]') && document.activeElement?.textContent.trim() === 'เก็บภาพไว้'", 3000)) && (await world()) === name, `${action} closes the fallback picture and returns focus`);
+}
+await tap("เก็บภาพไว้");
+const sheetFocus = "document.querySelector('dialog[open] img')?.naturalWidth > 0 && document.activeElement === document.querySelector('dialog button')";
+await until(sheetFocus);
+await page("window.beforeSheetReload = true");
+await send("Page.reload");
+for (const action of ["reload", "Forward"]) {
+  if (action === "Forward") await page("history.forward()");
+  check(await until(`!window.beforeSheetReload && ${sheetFocus}`), `${action} restores the fallback sheet with focus inside`);
+  await key("Tab", 9);
+  check(await page(`return ${sheetFocus}`), `Tab stays in the fallback sheet after ${action}`);
+  await key("Escape", 27);
+  check(await until("!history.state?.sheet && !document.querySelector('dialog[open]') && document.activeElement?.textContent.trim() === 'เก็บภาพไว้'", 3000), `Escape returns to the opener after ${action}`);
+}
+await send("Page.removeScriptToEvaluateOnNewDocument", { identifier: legacy.identifier });
+
 console.log("the words arrive in turn");
 await open();
 await tap("กลับไปโลกของคุณ");
@@ -273,6 +302,17 @@ check(/มีคนอยากให้คุณแวะมาพักที�
 await sound("visit");
 await at(`/?a=${other}`);
 check(/มีคนอยากให้คุณแวะมาพักที่นี่/.test(await text()) && (await kept()) === mine, "the same for a bare link to a world not walked here");
+// sw.test.ts checks how the worker builds these redirects offline and after a slow response.
+for (const [query, title, withAnswers] of [
+  ["world=mist-forest&a=30103", "ป่าสนในม่านหมอก", false],
+  ["world=mist-forest&a=30", "ป่าสนในม่านหมอก", false],
+  ["world=mist-forest", "ป่าสนในม่านหมอก", false],
+  ["world=mountain-wind&a=30103", "ภูเขาสูงและสายลมเย็น", true]
+]) {
+  await at(`/?from=friend&${query}`);
+  const visit = await page("return !!document.querySelector('main .from') && !document.querySelector('.choices, dialog') && !!document.querySelector('main a[href=\"/\"]')");
+  check(visit && (await world()) === title && /มีคนอยากให้คุณแวะมาพักที่นี่/.test(await text()) === withAnswers && (await kept()) === mine, `offline visit keeps the named world and the visitor's own result: ${query}`);
+}
 await open();
 check(await page("return [...document.querySelectorAll('button')].some((b)=>b.innerText.trim()==='กลับไปโลกของคุณ')"), "the first screen still offers your own world");
 await tap("กลับไปโลกของคุณ");
@@ -285,11 +325,31 @@ await until(drawn, 8000);
 const id = await page(`return ${drawn}`).then((src) => src && new URL(src).pathname.split("/").pop());
 const picture = async (address) => {
   const response = await fetch(new URL(address, url));
-  return { status: response.status, type: response.headers.get("content-type"), size: (await response.arrayBuffer()).byteLength };
+  const bytes = Buffer.from(await response.arrayBuffer());
+  return { status: response.status, type: response.headers.get("content-type"), size: bytes.length, bytes };
 };
 const [plain, junk, own] = await Promise.all([picture(`/result-image/${id}`), picture(`/result-image/${id}?a=zzzzzzzz`), picture(`/result-image/${id}?a=${mine}`)]);
 check(own.status === 200 && own.type === "image/jpeg" && own.size > 20000, "the picture of this world is a jpeg");
 check(junk.status === 200 && junk.size === plain.size, "a made-up code gets the plain picture, not a new drawing");
+const repeated = await picture(`/result-image/${id}?a=${mine}&a=${other}`);
+check(repeated.status === 200 && repeated.bytes.equals(plain.bytes), "duplicate answer codes get the plain picture");
+
+console.log("another tab finishes a walk");
+await open();
+const hasReturn = "[...document.querySelectorAll('button')].some(b => b.innerText.trim() === 'กลับไปโลกของคุณ')";
+const otherTab = (code) => page(`const key='innerlands.world', next=${JSON.stringify(code)};
+  if (next) localStorage.setItem(key, next); else localStorage.removeItem(key);
+  dispatchEvent(new StorageEvent('storage', {key, newValue:next}));`);
+await otherTab(null);
+check(await until(`!${hasReturn}`, 3000), "the return button disappears when another tab clears storage");
+await otherTab(mine);
+check(await until(hasReturn, 3000), "a world saved in another tab brings the return button back");
+// A click may arrive even before the storage event does.
+await page("localStorage.setItem('innerlands.world','30103')");
+await tap("กลับไปโลกของคุณ");
+check((await until("document.querySelector('h1.world')", 3000)) && (await world()) === "ภูเขาสูงและสายลมเย็น" && await page("return location.search === '?a=30103' && !document.querySelector('main .from')"), "the button opens the latest saved world as the visitor's own");
+await otherTab(mine);
+check((await world()) === "ภูเขาสูงและสายลมเย็น", "another save does not navigate away from the open world");
 
 console.log("small phone");
 await size(320, 568);

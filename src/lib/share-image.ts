@@ -3,7 +3,7 @@ import { createCanvas, GlobalFonts, type Canvas } from "@napi-rs/canvas";
 import { results } from "@/data/quiz";
 import { Land, paintGrain } from "@/lib/land";
 import { Limiter, Recent } from "@/lib/limits";
-import { decodeAnswers, getNatureResult } from "@/lib/personality";
+import { answersFor } from "@/lib/personality";
 import { drawQr } from "@/lib/qr";
 import { siteDescription, siteName, siteUrl } from "@/lib/site";
 import { wrapThai } from "@/lib/thai";
@@ -32,13 +32,6 @@ function prepare() {
   context.putImageData(pixels, 0, 0);
   grain = tile;
   return tile;
-}
-
-/** The answers behind a world, or null when the code is missing or belongs to another world. */
-export function answersFor(world: NatureWorldId, code: string | null | undefined): string[] | null {
-  const answers = decodeAnswers(code);
-  if (answers?.length !== 5 || getNatureResult(answers).id !== world) return null;
-  return answers.map((answer) => answer.id);
 }
 
 type Shape = "story" | "link";
@@ -115,9 +108,9 @@ export const addressOf = (request: Request) =>
 
 /** Answers a request for a picture: drawn once, then served from memory. */
 export function sharePicture(request: Request, world: NatureWorldId | null, shape: Shape): Response {
-  const asked = new URL(request.url).searchParams.get("a");
+  const codes = new URL(request.url).searchParams.getAll("a");
   // Anything but this world's own five answers gets the plain picture, so a made-up code is never a new drawing.
-  const code = world && answersFor(world, asked) ? asked : null;
+  const code = world && codes.length === 1 && answersFor(world, codes[0]) ? codes[0] : null;
   const key = `${shape}/${world ?? "home"}/${code ?? ""}`;
   let picture = pictures.get(key);
   if (!picture) {
@@ -136,4 +129,4 @@ export function sharePicture(request: Request, world: NatureWorldId | null, shap
   });
 }
 
-export const isWorld = (id: string): id is NatureWorldId => Object.hasOwn(results, id);
+export { answersFor, isWorld } from "@/lib/personality";

@@ -2,7 +2,7 @@
  * Keeps the walk working without internet. The whole journey runs in the page, so one copy of "/" and
  * the files it loads is enough. Only the share pictures still need the server.
  */
-const CACHE = "innerlands-2";
+const CACHE = "innerlands-4";
 const PATIENCE = 4000;
 // Other pages worth opening without internet. Each is saved beside "/" with the files it loads.
 const PAGES = ["/about"];
@@ -56,11 +56,19 @@ async function open(event, url) {
     if (!page) return undefined;
     if (url.pathname === "/") return page;
     if (PAGES.includes(url.pathname)) return caches.match(url.pathname);
-    // Someone else's world is not saved, but its answers rebuild it. The mark says it came from a friend,
-    // so the page shows it as a visit and keeps the visitor's own world.
-    if (url.pathname.startsWith("/result/")) {
-      const answers = url.searchParams.get("a");
-      return Response.redirect(answers ? `/?a=${encodeURIComponent(answers)}&from=friend` : "/");
+    // The cached home page has all twelve worlds. It checks the answers against the requested world
+    // with the same rules as the server, including a plain visit for a QR code or a damaged link.
+    const result = /^\/result\/([^/]+)\/?$/.exec(url.pathname);
+    if (result) {
+      const codes = url.searchParams.getAll("a");
+      const answer = codes.length === 1 && /^[0-3]{5}$/.test(codes[0]) ? `&a=${codes[0]}` : "";
+      let id;
+      try {
+        id = decodeURIComponent(result[1]);
+      } catch {
+        return Response.redirect("/");
+      }
+      return Response.redirect(`/?from=friend&world=${encodeURIComponent(id)}${answer}`);
     }
     return undefined;
   };

@@ -1,4 +1,4 @@
-import { decodeAnswers } from "@/lib/personality";
+import { decodeAnswers, sharedWorld } from "@/lib/personality";
 
 export type Phase = "intro" | "ask" | "reply" | "arrive" | "result" | "rest";
 
@@ -16,8 +16,23 @@ export const placeFrom = (state: unknown): Place => {
 export const phaseFor = (code: string | null, resting = false): Phase =>
   code === null ? "intro" : code.length !== 5 ? "ask" : resting ? "rest" : "result";
 
+/** A service worker redirect carries the world even when its answers are missing or damaged. */
+export const offlineWorldIn = (search: string) => {
+  const query = new URLSearchParams(search);
+  const id = query.get("world");
+  if (!id || query.get("from") !== "friend") return null;
+  const codes = query.getAll("a");
+  return sharedWorld(id, codes.length === 1 ? codes[0] : undefined);
+};
+
 export const codeIn = (search: string) => {
-  const code = new URLSearchParams(search).get("a");
+  const query = new URLSearchParams(search);
+  const code = query.get("a");
+  if (query.get("from") === "friend") {
+    if (query.has("world")) return offlineWorldIn(search)?.code ?? null;
+    // Older workers sent only the answers. Never resume a partial walk from a friend's link.
+    if (code?.length !== 5 || query.getAll("a").length !== 1) return null;
+  }
   return code === "" || decodeAnswers(code) ? code : null;
 };
 
@@ -28,6 +43,7 @@ export const fromFriend = (search: string) => new URLSearchParams(search).get("f
 
 /** A finished world that came in a link: it is shown as a visit, and never kept as the visitor's own. */
 export const isVisit = (search: string, place: Place, saved: string | null) => {
+  if (offlineWorldIn(search)) return true;
   const code = codeIn(search);
   if (code?.length !== 5) return false;
   return fromFriend(search) || !(place.mine || code === saved);

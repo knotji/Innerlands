@@ -6,10 +6,11 @@ import Install, { useOffline } from "@/components/Install";
 import Leave, { useInApp } from "@/components/Leave";
 import { arrivalLine, questions } from "@/data/quiz";
 import { Ambience } from "@/lib/ambience";
+import { closeDialog, guardDialog, openDialog } from "@/lib/dialog";
 import { groundColourFor, Land, paintGrain, SHADE } from "@/lib/land";
 import { decodeAnswers, getNatureResult } from "@/lib/personality";
 import { soundsFor } from "@/lib/sounds";
-import { addressFor, codeIn, isVisit, lingerFor, phaseFor, placeFrom, type Phase, type Place } from "@/lib/steps";
+import { addressFor, codeIn, isVisit, lingerFor, offlineWorldIn, phaseFor, placeFrom, type Phase, type Place } from "@/lib/steps";
 import { th } from "@/lib/thai";
 import type { NatureResult } from "@/types/quiz";
 
@@ -39,7 +40,8 @@ const stepBack = () => {
 };
 const load = () => {
   try {
-    return localStorage.getItem(SAVED);
+    const code = localStorage.getItem(SAVED);
+    return decodeAnswers(code)?.length === 5 ? code : null;
   } catch {
     return null;
   }
@@ -47,8 +49,9 @@ const load = () => {
 const save = (code: string) => {
   try {
     localStorage.setItem(SAVED, code);
+    return true;
   } catch {
-    /* private mode: nothing to keep */
+    return false;
   }
 };
 
@@ -80,8 +83,16 @@ export default function Journey({ shared }: Props) {
   const [phase, setPhase] = useState<Phase>(shared ? "result" : "intro");
   const [code, setCode] = useState<string | null>(shared?.code ?? null);
   const [saved, setSaved] = useState<string | null>(null);
+  // Private mode may block saving. Keep that walk available until this tab closes.
+  const unsaved = useRef<string | null>(null);
+  const refreshSaved = useCallback(() => {
+    const latest = unsaved.current ?? load();
+    setSaved(latest);
+    return latest;
+  }, []);
   // A world that came in a link is a visit: shown as someone else's, and never kept as the visitor's own.
   const [visit, setVisit] = useState(Boolean(shared));
+  const [linkedWorld, setLinkedWorld] = useState(shared?.result);
   // The words of a world arrive slowly once: at the end of the walk, or when a friend's link is first opened.
   const [slow, setSlow] = useState(Boolean(shared));
   // Whether the long reading is unfolded: kept here, so it is as it was left after a rest.
@@ -92,8 +103,8 @@ export default function Journey({ shared }: Props) {
 
   const answers = decodeAnswers(code) ?? [];
   const finished = phase === "arrive" || phase === "result" || phase === "rest";
-  const result = shared?.result ?? (answers.length === 5 ? getNatureResult(answers) : null);
-  const ids = shared && !answers.length ? ["shelter-cabin"] : answers.map((answer) => answer.id);
+  const result = linkedWorld ?? (answers.length === 5 ? getNatureResult(answers) : null);
+  const ids = linkedWorld && !answers.length ? ["shelter-cabin"] : answers.map((answer) => answer.id);
   const world = finished ? result?.id : undefined;
   const land = useLand(canvas, main, ids, world, phase);
   const sound = useAmbience(ids, world);
@@ -105,12 +116,17 @@ export default function Journey({ shared }: Props) {
     const read = () => {
       leaving = false;
       const resting = here().rest;
-      if (shared) return setPhase(resting ? "rest" : "result");
+      const link = shared ?? offlineWorldIn(location.search);
+      setLinkedWorld(link?.result);
+      if (link) {
+        setVisit(true);
+        setCode(link.code);
+        return setPhase(resting ? "rest" : "result");
+      }
       const now = codeIn(location.search);
-      const kept = decodeAnswers(load())?.length === 5 ? load() : null;
+      const kept = refreshSaved();
       setCode(now);
       setPhase(phaseFor(now, resting));
-      setSaved((before) => kept ?? before);
       setVisit(isVisit(location.search, here(), kept));
     };
     read();
@@ -119,7 +135,28 @@ export default function Journey({ shared }: Props) {
     const back = () => (setSlow(false), read());
     addEventListener("popstate", back);
     return () => removeEventListener("popstate", back);
-  }, [shared]);
+  }, [shared, refreshSaved]);
+
+  // Another tab may have finished a walk while this one was open or asleep.
+  // Update the home button only. The world on screen and its history belong to this tab.
+  useEffect(() => {
+    const changed = (event: StorageEvent) => {
+      if (event.key !== SAVED && event.key !== null) return;
+      unsaved.current = null;
+      refreshSaved();
+    };
+    const resume = () => {
+      if (document.visibilityState === "visible") refreshSaved();
+    };
+    addEventListener("storage", changed);
+    addEventListener("pageshow", resume);
+    document.addEventListener("visibilitychange", resume);
+    return () => {
+      removeEventListener("storage", changed);
+      removeEventListener("pageshow", resume);
+      document.removeEventListener("visibilitychange", resume);
+    };
+  }, [refreshSaved]);
 
   const go = useCallback((next: string | null, then: Phase = phaseFor(next)) => {
     push({ mine: true }, addressFor(next));
@@ -142,7 +179,7 @@ export default function Journey({ shared }: Props) {
     const next = `${code}${index}`;
     if (next.length === 5) {
       setReading(false);
-      save(next);
+      unsaved.current = save(next) ? null : next;
       setSaved(next);
       tell("world", false);
     }
@@ -166,7 +203,8 @@ export default function Journey({ shared }: Props) {
 
   useEffect(() => {
     window.scrollTo(0, 0);
-    main.current?.querySelector<HTMLElement>("h1")?.focus({ preventScroll: true });
+    // On reload or Forward the restored sheet already owns the keyboard.
+    if (!here().sheet) main.current?.querySelector<HTMLElement>("h1")?.focus({ preventScroll: true });
   }, [phase, code]);
 
   const soundButton = (
@@ -206,7 +244,10 @@ export default function Journey({ shared }: Props) {
                   เริ่มเดิน
                 </button>
                 {saved && (
-                  <button className="quiet" onClick={() => go(saved)}>
+                  <button className="quiet" onClick={() => {
+                    const latest = refreshSaved();
+                    if (latest) go(latest);
+                  }}>
                     กลับไปโลกของคุณ
                   </button>
                 )}
@@ -254,7 +295,7 @@ export default function Journey({ shared }: Props) {
             {visit ? (
               <p className="from phrase" style={fresh ? turn(0) : undefined}>
                 {/* Without answers in the address nobody sent this: it was found in a search, a list or a QR code. */}
-                {code || !shared ? "มีคนอยากให้คุณแวะมาพักที่นี่" : "หนึ่งในสิบสองโลกของโลกข้างใน"}
+                {passing ? "หนึ่งในสิบสองโลกของโลกข้างใน" : "มีคนอยากให้คุณแวะมาพักที่นี่"}
               </p>
             ) : (
               <p className="chapter phrase" style={fresh ? turn(0) : undefined}>
@@ -504,7 +545,7 @@ function Line({ text, onDone }: { text: string; onDone: () => void }) {
       ref={button}
       className="line"
       onClick={onDone}
-      onFocus={(event) => hold({ keys: event.currentTarget.matches(":focus-visible") })}
+      onFocus={(event) => hold({ keys: CSS.supports("selector(:focus-visible)") && event.currentTarget.matches(":focus-visible") })}
       onBlur={() => hold({ keys: false })}
       onPointerDown={() => hold({ down: true })}
       onPointerUp={() => hold({ down: false })}
@@ -567,6 +608,7 @@ function Keep({ result, code }: { result: NatureResult; code: string }) {
   // v changes when the picture itself changes, so nobody is served yesterday's from their browser's memory.
   const picture = `/result-image/${result.id}?a=${code}&v=3`;
   const sheet = useRef<HTMLDialogElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
   const [file, setFile] = useState<File | null>(null);
   const [showing, setShowing] = useState(false);
   const [note, setNote] = useState("");
@@ -574,25 +616,35 @@ function Keep({ result, code }: { result: NatureResult; code: string }) {
 
   // The picture is a step of its own, so the phone's back button closes it.
   useEffect(() => {
+    const release = guardDialog(sheet.current!);
     const follow = () => {
-      const box = sheet.current!;
-      if (here().sheet === box.open) return;
-      if (box.open) box.close();
-      else box.showModal();
-      setShowing(box.open);
+      const box = sheet.current;
+      if (!box || here().sheet === box.hasAttribute("open")) return;
+      if (box.hasAttribute("open")) closeDialog(box);
+      else openDialog(box);
+      setShowing(box.hasAttribute("open"));
     };
     follow();
     addEventListener("popstate", follow);
-    return () => removeEventListener("popstate", follow);
+    return () => {
+      removeEventListener("popstate", follow);
+      release();
+    };
   }, []);
   const show = () => {
     push({ mine: here().mine, sheet: true });
-    sheet.current?.showModal();
+    // Safari and some touch browsers do not focus the button that opened the sheet.
+    trigger.current?.focus({ preventScroll: true });
+    if (sheet.current) openDialog(sheet.current);
     setShowing(true);
   };
   const shut = () => {
     setShowing(false);
+    queueMicrotask(() => trigger.current?.focus({ preventScroll: true }));
     if (here().sheet) stepBack();
+  };
+  const close = () => {
+    if (sheet.current) closeDialog(sheet.current);
   };
 
   // Ready before the tap: phones only open the share sheet straight after one.
@@ -645,7 +697,7 @@ function Keep({ result, code }: { result: NatureResult; code: string }) {
 
   return (
     <>
-      <button className="quiet" onClick={keepPicture}>
+      <button className="quiet" ref={trigger} onClick={keepPicture}>
         เก็บภาพไว้
       </button>
       <button className="quiet" onClick={send}>
@@ -658,9 +710,9 @@ function Keep({ result, code }: { result: NatureResult; code: string }) {
       )}
       <dialog ref={sheet} className="sheet" aria-label="ภาพโลกของคุณ" onClose={shut}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        {showing && <img src={picture} width={1080} height={1920} alt={`${result.worldName} ${result.quote}`} onError={() => (sheet.current?.close(), setNote("ตอนนี้วาดภาพให้ไม่ทัน อีกสักครู่ลองใหม่นะ"))} />}
+        {showing && <img src={picture} width={1080} height={1920} alt={`${result.worldName} ${result.quote}`} onError={() => (close(), setNote("ตอนนี้วาดภาพให้ไม่ทัน อีกสักครู่ลองใหม่นะ"))} />}
         <p>{inside ? "กดค้างที่ภาพเพื่อบันทึก ถ้าเก็บไม่ได้ แคปหน้าจอนี้ไว้แทนได้นะ" : "กดค้างที่ภาพเพื่อบันทึก"}</p>
-        <button className="go" onClick={() => sheet.current?.close()}>
+        <button className="go" onClick={close}>
           กลับไปโลกของคุณ
         </button>
       </dialog>

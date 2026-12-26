@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { codeIn, fromFriend } from "@/lib/steps";
+import { codeIn, isVisit, offlineWorldIn, placeFrom } from "@/lib/steps";
 
 // The worker is a plain script, so it runs here as the browser runs it, with the browser's parts played by stand-ins.
 const source = readFileSync("public/sw.js", "utf8");
@@ -53,29 +53,38 @@ const serves =
 afterEach(() => vi.useRealTimers());
 
 describe("the offline worker", () => {
-  it("rebuilds a friend's world from its answers, marked as a visit", async () => {
-    const response = (await worker(offline)("/result/mist-forest?a=30103"))!;
-    const to = new URL(response.headers.get("location")!);
-    expect(response.status).toBe(302);
-    expect(to.pathname).toBe("/");
-    expect(codeIn(to.search)).toBe("30103");
-    expect(fromFriend(to.search)).toBe(true);
+  describe.each(["offline", "slow"])("result links when %s", (network) => {
+    it.each([
+      ["mountain-wind", "?a=30103", "30103"],
+      ["mist-forest", "?a=00000", "00000"],
+      ["mist-forest", "?a=30103", null],
+      ["mist-forest", "?a=30", null],
+      ["mist-forest", "?a=00000&a=00000", null],
+      ["mist-forest", "?a=00000%26world%3Dx%23&from=me&b=2", null],
+      ["mist-forest", "", null]
+    ] as const)("opens %s%s as a visit, discarding only invalid answers", async (id, query, expected) => {
+      vi.useFakeTimers();
+      const pending = worker(network === "slow" ? never : offline)(`/result/${id}${query}`)!;
+      if (network === "slow") {
+        await vi.advanceTimersByTimeAsync(3999);
+        await expect(Promise.race([pending, "waiting"])).resolves.toBe("waiting");
+        await vi.advanceTimersByTimeAsync(1);
+      }
+      const response = await pending;
+      const to = new URL(response.headers.get("location")!);
+      expect(response.status).toBe(302);
+      expect(to.pathname).toBe("/");
+      expect(to.searchParams.get("from")).toBe("friend");
+      expect(to.searchParams.get("b")).toBeNull();
+      expect(offlineWorldIn(to.search)).toMatchObject({ result: { id }, code: expected });
+      expect(codeIn(to.search)).toBe(expected);
+      expect(isVisit(to.search, placeFrom({ mine: true }), "00000")).toBe(true);
+    });
   });
 
-  it("does the same when the network is only slow", async () => {
-    vi.useFakeTimers();
-    const pending = worker(never)("/result/mist-forest?a=30103")!;
-    await vi.advanceTimersByTimeAsync(3999);
-    await expect(Promise.race([pending, "waiting"])).resolves.toBe("waiting");
-    await vi.advanceTimersByTimeAsync(1);
-    expect(fromFriend(new URL((await pending).headers.get("location")!).search)).toBe(true);
-  });
-
-  it("opens the first screen for a shared world without answers, and cannot smuggle anything into the address", async () => {
-    expect(new URL((await worker(offline)("/result/mist-forest"))!.headers.get("location")!).href).toBe(`${ORIGIN}/`);
-    const to = new URL((await worker(offline)("/result/x?a=1%26from%3Dme%23&from=me&b=2"))!.headers.get("location")!);
-    expect([...to.searchParams.keys()]).toEqual(["a", "from"]);
-    expect(to.searchParams.get("from")).toBe("friend");
+  it("never treats an unknown world as a walk even when its answers look valid", async () => {
+    const to = new URL((await worker(offline)("/result/__proto__?a=30103"))!.headers.get("location")!);
+    expect(offlineWorldIn(to.search)).toBeNull();
     expect(codeIn(to.search)).toBeNull();
   });
 

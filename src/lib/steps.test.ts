@@ -8,6 +8,8 @@ describe("reading the address", () => {
     expect(codeIn("?a=")).toBe("");
     expect(codeIn("?a=301")).toBe("301");
     expect(codeIn("?a=30103&from=friend")).toBe("30103");
+    expect(codeIn("?a=301&from=friend")).toBeNull();
+    expect(codeIn("?a=30103&a=03030&from=friend")).toBeNull();
     for (const bad of ["?a=4", "?a=301031", "?a=abc", "?a=-1", "?a=30103%0A", "?b=30103", "?a=3 0"])
       expect(codeIn(bad), bad).toBeNull();
   });
