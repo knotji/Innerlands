@@ -322,9 +322,10 @@ a:focus-visible {
   font-size: 14.5px;
   line-height: 1.65;
 }
-.leave .address {
+.address {
   overflow-wrap: anywhere;
   user-select: all;
+  -webkit-user-select: all;
 }
 a.go {
   display: inline-flex;
@@ -365,6 +366,12 @@ a.go {
 }
 .about .row {
   margin: 32px 0 10px;
+}
+.about .tiny a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 48px;
+  padding: 0 10px;
 }
 
 /* At the journey's end the words arrive one phrase after another. --n is a phrase's turn and --step the time between turns. */

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import Install, { useOffline } from "@/components/Install";
 import Leave, { useInApp } from "@/components/Leave";
 import { arrivalLine, questions } from "@/data/quiz";
@@ -46,13 +46,30 @@ const load = () => {
     return null;
   }
 };
+// Keep a failed write in this tab's memory through client-side visits to /about.
+// Only browser event handlers write it. A full reload starts with storage alone.
+let temporary: { code: string; previous: string | null } | null = null;
+const clearTemporary = (event?: StorageEvent) => {
+  if (event && event.key !== SAVED && event.key !== null) return;
+  temporary = null;
+  removeEventListener("storage", clearTemporary);
+};
 const save = (code: string) => {
+  clearTemporary();
   try {
     localStorage.setItem(SAVED, code);
-    return true;
   } catch {
-    return false;
+    temporary = { code, previous: load() };
+    // Journey may be unmounted when another tab clears or replaces the world.
+    addEventListener("storage", clearTemporary);
   }
+};
+const latestWorld = () => {
+  const stored = load();
+  // A click or a return from another page can precede the storage event.
+  if (temporary && temporary.previous !== stored) clearTemporary();
+  const code = temporary?.code ?? stored;
+  return code ? { code, temporary: !!temporary } : null;
 };
 
 /** Tells the server that something happened, as a number only. `once` keeps it to one per browser tab. */
@@ -82,13 +99,11 @@ export default function Journey({ shared }: Props) {
   const main = useRef<HTMLElement>(null);
   const [phase, setPhase] = useState<Phase>(shared ? "result" : "intro");
   const [code, setCode] = useState<string | null>(shared?.code ?? null);
-  const [saved, setSaved] = useState<string | null>(null);
-  // Private mode may block saving. Keep that walk available until this tab closes.
-  const unsaved = useRef<string | null>(null);
+  const [saved, setSaved] = useState<ReturnType<typeof latestWorld>>(null);
   const refreshSaved = useCallback(() => {
-    const latest = unsaved.current ?? load();
+    const latest = latestWorld();
     setSaved(latest);
-    return latest;
+    return latest?.code ?? null;
   }, []);
   // A world that came in a link is a visit: shown as someone else's, and never kept as the visitor's own.
   const [visit, setVisit] = useState(Boolean(shared));
@@ -146,7 +161,7 @@ export default function Journey({ shared }: Props) {
   useEffect(() => {
     const changed = (event: StorageEvent) => {
       if (event.key !== SAVED && event.key !== null) return;
-      unsaved.current = null;
+      clearTemporary();
       refreshSaved();
     };
     const resume = () => {
@@ -183,8 +198,8 @@ export default function Journey({ shared }: Props) {
     const next = `${code}${index}`;
     if (next.length === 5) {
       setReading(false);
-      unsaved.current = save(next) ? null : next;
-      setSaved(next);
+      save(next);
+      refreshSaved();
       tell("world", false);
     }
     go(next, "reply");
@@ -228,6 +243,8 @@ export default function Journey({ shared }: Props) {
   const fresh = slow && phase === "result";
   // A world opened from a QR code, a search or the list: nobody walked here, so nothing is said about "you".
   const passing = visit && !code;
+  // A named /result page can return through the router. On / itself, dropping the query must restart the walk.
+  const HomeLink = shared ? Link : "a";
   const pace = fresh && result ? ({ "--end": turns, "--step": `${Math.min(0.42, 2.8 / turns).toFixed(3)}s` } as CSSProperties) : undefined;
 
   return (
@@ -256,6 +273,9 @@ export default function Journey({ shared }: Props) {
                   </button>
                 )}
               </div>
+              {saved?.temporary && (
+                <p className="note" role="status">เครื่องนี้จำโลกใบล่าสุดไม่ได้ กลับไปเก็บภาพไว้ก่อนโหลดหน้าใหม่นะ</p>
+              )}
               <Leave />
               {soundButton}
               <p className="tiny">
@@ -323,13 +343,16 @@ export default function Journey({ shared }: Props) {
                   นั่งพักที่นี่
                 </button>
                 {visit ? (
-                  <a className="quiet" href="/">
+                  <HomeLink className="quiet" href="/">
                     ไปหาโลกของคุณ
-                  </a>
+                  </HomeLink>
                 ) : (
                   <Keep result={result} code={code!} />
                 )}
               </div>
+              {!visit && saved?.temporary && saved.code === code && (
+                <p className="note" role="status">บันทึกโลกใบนี้ในเครื่องไม่ได้ เก็บภาพไว้ก่อนปิดหน้านี้นะ</p>
+              )}
             </div>
           </>
         )}
@@ -369,9 +392,9 @@ export default function Journey({ shared }: Props) {
             {!visit && <Install />}
             <div className="row">
               {visit ? (
-                <a className="quiet" href="/">
+                <HomeLink className="quiet" href="/">
                   ไปหาโลกของคุณ
-                </a>
+                </HomeLink>
               ) : (
                 <button className="quiet" onClick={() => go(null)}>
                   ออกเดินอีกครั้ง
@@ -619,7 +642,7 @@ function Keep({ result, code }: { result: NatureResult; code: string }) {
   const trigger = useRef<HTMLButtonElement>(null);
   const [file, setFile] = useState<File | null>(null);
   const [showing, setShowing] = useState(false);
-  const [note, setNote] = useState("");
+  const [note, setNote] = useState<ReactNode>("");
   const inside = useInApp();
 
   // The picture is a step of its own, so the phone's back button closes it.
@@ -647,8 +670,12 @@ function Keep({ result, code }: { result: NatureResult; code: string }) {
     setShowing(true);
   };
   const shut = () => {
+    // A native close event is queued. Back may already have been followed by another open.
+    if (!sheet.current || sheet.current.hasAttribute("open")) return;
     setShowing(false);
-    queueMicrotask(() => trigger.current?.focus({ preventScroll: true }));
+    queueMicrotask(() => {
+      if (!sheet.current?.hasAttribute("open")) trigger.current?.focus({ preventScroll: true });
+    });
     if (here().sheet) stepBack();
   };
   const close = () => {
@@ -699,7 +726,7 @@ function Keep({ result, code }: { result: NatureResult; code: string }) {
       await navigator.clipboard.writeText(url);
       setNote("คัดลอกลิงก์แล้ว");
     } catch {
-      setNote(url);
+      setNote(<span className="address">{url}</span>);
     }
   };
 

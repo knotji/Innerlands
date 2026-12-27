@@ -27,11 +27,13 @@ export const offlineWorldIn = (search: string) => {
 
 export const codeIn = (search: string) => {
   const query = new URLSearchParams(search);
-  const code = query.get("a");
+  const codes = query.getAll("a");
+  if (codes.length !== 1) return null;
+  const code = codes[0];
   if (query.get("from") === "friend") {
     if (query.has("world")) return offlineWorldIn(search)?.code ?? null;
     // Older workers sent only the answers. Never resume a partial walk from a friend's link.
-    if (code?.length !== 5 || query.getAll("a").length !== 1) return null;
+    if (code.length !== 5) return null;
   }
   return code === "" || decodeAnswers(code) ? code : null;
 };

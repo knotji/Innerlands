@@ -43,6 +43,16 @@ const FIRST_LYING_DOWN = { width: 568, height: 320, from: 28, to: 182, shade: 0.
 const LONGEST_LINE = { ...SMALL, from: 96, to: 217, shade: 0.394, front: 0.76 };
 const LONGEST_WORLD = { ...SMALL, from: 28, to: 218, shade: 0.396, front: 0.609 };
 
+it("skips the zero-size frame on the way to the about page and paints again on return", () => {
+  const context = createCanvas(32, 32).getContext("2d");
+  const brush = context as unknown as CanvasRenderingContext2D;
+  const land = new Land();
+  for (const [width, height] of [[0, 0], [0, 32], [32, 0]]) land.draw(brush, width, height, 0);
+  expect(context.getImageData(0, 0, 32, 32).data.some(Boolean)).toBe(false);
+  land.draw(brush, 32, 32, 1);
+  expect(context.getImageData(0, 0, 32, 32).data.some(Boolean)).toBe(true);
+});
+
 describe("the shade behind the words", () => {
   it("follows the words down on a short screen, so they stay readable over the horizon", () => {
     expect(contrast(FIRST, [])).toBeGreaterThan(4.5);

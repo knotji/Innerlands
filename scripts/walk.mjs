@@ -209,6 +209,24 @@ await until("document.querySelector('dialog[open]')", 3000);
 await page("history.back()");
 check((await until("!document.querySelector('dialog[open]')", 2000)) && (await world()) === name, "the back button closes it too");
 
+// Native dialogs queue their close event. Reopen from the attribute change before that event arrives.
+await tap("เก็บภาพไว้");
+await until("document.querySelector('dialog[open] img')?.naturalWidth");
+await page(`const sheet=document.querySelector('dialog[open]');
+  const button=[...document.querySelectorAll('main button')].find(b=>b.textContent==='เก็บภาพไว้');
+  new MutationObserver((_,watch)=>{
+    if(sheet.open)return;
+    watch.disconnect();
+    button.click();
+    window.reopened = sheet.open;
+  }).observe(sheet,{attributes:true,attributeFilter:['open']});
+  history.back();`);
+const reopened = await until("window.reopened", 2000);
+await wait(200);
+check(reopened && await page("return history.state?.sheet && !!document.querySelector('dialog[open] img') && document.activeElement===document.querySelector('dialog button')"), "a late close event cannot close the reopened picture or steal focus");
+await key("Escape", 27);
+check(await until("!history.state?.sheet && !document.querySelector('dialog[open]')", 2000), "one Escape closes the reopened picture");
+
 console.log("a browser without native dialogs");
 const legacy = await send("Page.addScriptToEvaluateOnNewDocument", {
   source: "for (const key of ['open', 'showModal', 'close']) delete HTMLDialogElement.prototype[key]"
@@ -287,6 +305,8 @@ for (const [wide, tall] of [[390, 844], [320, 568]]) {
   await sound(`about ${wide}`);
   await page("scrollTo(0,document.body.scrollHeight)");
   await sound(`about ${wide} lower`);
+  check(await page(`const links=[...document.querySelectorAll('.about .tiny a')].map(a=>a.getBoundingClientRect());
+    return links.length===2 && links[0].bottom<=links[1].top`), `about ${wide}: the phone and studio links have separate touch areas`);
 }
 await size(390, 844);
 check(/โลกทั้ง 12 ใบ/.test(await page("return document.body.innerText")), "it lists the twelve worlds");
@@ -298,6 +318,8 @@ check(await page("return (async()=>{for(let i=0;i<40;i++){if(await caches.match(
 
 console.log("a friend's link");
 const other = mine === "11111" ? "22222" : "11111";
+await at(`/?a=${mine}&a=${other}`);
+check(await page("return !!document.querySelector('h1.name') && !document.querySelector('dialog,.read,.choices')") && (await kept()) === mine, "two answer codes on the home page open neither result");
 await at(`/?a=${other}&from=friend`);
 check(/มีคนอยากให้คุณแวะมาพักที่นี่/.test(await text()) && (await kept()) === mine, "a friend's world is shown as a visit and does not replace your own");
 await sound("visit");
@@ -390,6 +412,42 @@ if (!process.env.WALK_URL) {
   await page("document.querySelector('.rest')?.click()");
   check(await until("document.querySelector('h1.world')"), "the visitor can still leave after the last breath");
   await send("Page.removeScriptToEvaluateOnNewDocument", { identifier: unavailable.identifier });
+
+  console.log("storage full, no sharing or clipboard");
+  await size(320, 568);
+  await at("/?a=3010");
+  await page(`localStorage.setItem('innerlands.world','00000');
+    const write=Storage.prototype.setItem;
+    Storage.prototype.setItem=function(key,value){
+      if(this===localStorage && key==='innerlands.world')throw new DOMException('Full','QuotaExceededError');
+      return write.call(this,key,value);
+    };
+    Object.defineProperty(navigator,'share',{value:undefined});
+    Object.defineProperty(navigator,'clipboard',{value:{writeText:async()=>{throw Error('denied')}}});
+    document.querySelectorAll('.choices > button')[3].click()`);
+  for (let i=0;i<2;i++) {
+    await until("document.querySelector('button.line')", 3000);
+    await page("document.querySelector('button.line')?.click()");
+  }
+  check(await until("document.querySelector('h1.world') && document.querySelector('.foot > .note')?.textContent.includes('บันทึก')") && (await kept()) === "00000", "the latest walk warns when it could not replace the old save");
+  await arrived();
+  await tap("ส่งให้เพื่อน");
+  check(await until("document.querySelector('.note .address')?.textContent.endsWith('/result/mountain-wind?a=30103')") && await page("return document.documentElement.scrollWidth===innerWidth"), "the link shown after a failed copy fits a 320 px screen");
+  const visitAbout = async () => {
+    await tap("ออกเดินอีกครั้ง");
+    await until("document.querySelector('h1.name')");
+    await tap("อ่านเพิ่ม");
+    await until("document.querySelector('main.about')");
+  };
+  await visitAbout();
+  await page("history.back()");
+  check(await until(hasReturn) && await page("return !!document.querySelector('.foot > .note')"), "the temporary world and warning survive a visit to the about page");
+  await tap("กลับไปโลกของคุณ");
+  check(await until("location.search==='?a=30103' && document.querySelector('dialog')") && (await kept()) === "00000", "return opens the unsaved world, not an older one");
+  await visitAbout();
+  await otherTab(null);
+  await page("history.back()");
+  check(await until("document.querySelector('h1.name')") && await page(`return !${hasReturn} && !document.querySelector('.foot > .note')`), "clearing storage while away also retires the temporary world");
 }
 
 console.log("small phone");

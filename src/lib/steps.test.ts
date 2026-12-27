@@ -14,6 +14,14 @@ describe("reading the address", () => {
       expect(codeIn(bad), bad).toBeNull();
   });
 
+  it.each(["?a=30103&a=00000", "?a=30103&a=30103", "?a=&a=1", "?a=301&a=", "?a=30103&%61=2"])(
+    "never chooses the first of multiple answer codes on the home page: %s",
+    (search) => {
+      expect(codeIn(search)).toBeNull();
+      expect(isVisit(search, placeFrom(null), "30103")).toBe(false);
+    }
+  );
+
   it("opens the step the answers stand for", () => {
     expect(phaseFor(null)).toBe("intro");
     expect(phaseFor("")).toBe("ask");

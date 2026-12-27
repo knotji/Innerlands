@@ -381,6 +381,8 @@ export class Land {
   }
 
   draw(x: Ctx, W: number, H: number, time: number) {
+    // During a route change the canvas can have no layout box for a frame.
+    if (W <= 0 || H <= 0) return;
     const S = (k: Feature) => this.now[k] ?? 0,
       T = this.still ? 0 : time,
       u = Math.min(W, 620, H * 0.75) / 375,
