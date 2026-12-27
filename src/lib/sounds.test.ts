@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { Ambience } from "@/lib/ambience";
 import { questions } from "@/data/quiz";
 import { CALLS, LAYERS, soundsFor } from "@/lib/sounds";
 import type { NatureWorldId } from "@/types/quiz";
@@ -20,6 +21,23 @@ const own: [NatureWorldId, string][] = [
 ];
 
 describe("the sound of each scene", () => {
+  it("closes a half-built player and allows another attempt after a node fails", async () => {
+    const close = vi.fn(async () => {});
+    vi.stubGlobal("AudioContext", class { close = close; });
+    vi.stubGlobal("DynamicsCompressorNode", class { constructor() { throw new Error("No audio node"); } });
+    const player = new Ambience();
+    try {
+      expect(await player.start()).toBe(false);
+      expect(close).toHaveBeenCalledTimes(1);
+      player.stop();
+      player.set(soundsFor(night));
+      expect(await player.start()).toBe(false);
+      expect(close).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it.each(own)("%s is heard as %s", (world, sound) => {
     expect(soundsFor(night, world)[sound as "wind"]).toBeGreaterThan(0.3);
   });

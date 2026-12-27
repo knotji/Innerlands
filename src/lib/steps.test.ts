@@ -31,8 +31,8 @@ describe("reading the address", () => {
   });
 
   it("reads its own notes from the history and ignores anything else", () => {
-    expect(placeFrom(null)).toEqual({ at: 0, mine: false, rest: false, sheet: false });
-    expect(placeFrom({ __NA: true, at: "2", mine: 1, rest: "yes" })).toEqual({ at: 0, mine: false, rest: false, sheet: false });
+    expect(placeFrom(null)).toEqual({ at: 0, mine: undefined, rest: false, sheet: false });
+    expect(placeFrom({ __NA: true, at: "2", mine: 1, rest: "yes" })).toEqual({ at: 0, mine: undefined, rest: false, sheet: false });
     expect(placeFrom({ __NA: true, at: 3, mine: true, sheet: true })).toEqual({ at: 3, mine: true, rest: false, sheet: true });
   });
 });
@@ -61,6 +61,12 @@ describe("a world from a link", () => {
   it("never applies to the walk itself", () => {
     for (const search of ["", "?a=", "?a=301", "?a=301&from=friend", "?a=junk&from=friend"])
       expect(isVisit(search, cold, null), search).toBe(false);
+  });
+
+  it("keeps a bookmark's original role when another tab changes the saved walk", () => {
+    expect(isVisit("?a=30103", placeFrom({ mine: false }), "30103")).toBe(true);
+    expect(isVisit("?a=30103", placeFrom({ mine: true }), "00000")).toBe(false);
+    expect(isVisit("?a=30103&from=friend", placeFrom({ mine: true }), "30103")).toBe(true);
   });
 });
 

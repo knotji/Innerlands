@@ -115,7 +115,8 @@ export default function Journey({ shared }: Props) {
   useLayoutEffect(() => {
     const read = () => {
       leaving = false;
-      const resting = here().rest;
+      const place = here();
+      const resting = place.rest;
       const link = shared ?? offlineWorldIn(location.search);
       setLinkedWorld(link?.result);
       if (link) {
@@ -125,9 +126,12 @@ export default function Journey({ shared }: Props) {
       }
       const now = codeIn(location.search);
       const kept = refreshSaved();
+      const visiting = isVisit(location.search, place, kept);
+      // Decide once for this entry. A different tab can change the saved walk while we rest.
+      if (now?.length === 5 && place.mine === undefined) history.replaceState({ ...history.state, mine: !visiting }, "");
       setCode(now);
       setPhase(phaseFor(now, resting));
-      setVisit(isVisit(location.search, here(), kept));
+      setVisit(visiting);
     };
     read();
     delete document.documentElement.dataset.wait;
@@ -404,11 +408,14 @@ function useLand(
   useEffect(() => {
     const view = canvas.current!;
     const scene = land.current!;
-    const context = view.getContext("2d")!;
+    // If drawing is unavailable the walk still works on the page's plain dark background.
+    const context = view.getContext("2d");
+    if (!context) return;
     const motion = matchMedia("(prefers-reduced-motion: reduce)");
     const tile = document.createElement("canvas");
     tile.width = tile.height = 160;
-    const grain = tile.getContext("2d")!;
+    const grain = tile.getContext("2d");
+    if (!grain) return;
     const pixels = grain.createImageData(160, 160);
     paintGrain(pixels.data);
     grain.putImageData(pixels, 0, 0);
@@ -514,7 +521,7 @@ function useAmbience(ids: string[], world: NatureResult["id"] | undefined) {
       return setOn(false);
     }
     const playing = (await player.current?.start().catch(() => false)) ?? false;
-    if (!playing) player.current?.stop();
+    if (!playing) player.current?.dispose();
     setOn(playing);
     setFailed(!playing);
   };
@@ -575,6 +582,7 @@ function Rest({ land, onLeave }: { land: RefObject<Land | null>; onLeave: () => 
       const round = Math.floor(seconds / 10);
       const at = seconds % 10;
       if (round >= ROUNDS) {
+        clearInterval(timer);
         scene.breath = 0;
         setText("อยู่ต่ออีกหน่อยก็ได้ ไม่มีใครเร่ง");
         return;

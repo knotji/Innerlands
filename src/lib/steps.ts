@@ -3,14 +3,14 @@ import { decodeAnswers, sharedWorld } from "@/lib/personality";
 export type Phase = "intro" | "ask" | "reply" | "arrive" | "result" | "rest";
 
 /**
- * What each history entry remembers. `at` counts the steps taken inside the site, `mine` marks a step the
- * visitor took here (not a link they opened), `rest` and `sheet` are the two screens that share an address.
+ * `at` counts steps inside the site. `mine` is unknown on a fresh bookmark until we check the saved walk.
+ * `rest` and `sheet` are the two screens that share an address.
  */
 export type Place = { at: number; mine?: boolean; rest?: boolean; sheet?: boolean };
 
 export const placeFrom = (state: unknown): Place => {
   const { at, mine, rest, sheet } = (state ?? {}) as Partial<Place>;
-  return { at: typeof at === "number" ? at : 0, mine: mine === true, rest: rest === true, sheet: sheet === true };
+  return { at: typeof at === "number" ? at : 0, mine: typeof mine === "boolean" ? mine : undefined, rest: rest === true, sheet: sheet === true };
 };
 
 export const phaseFor = (code: string | null, resting = false): Phase =>
@@ -46,7 +46,7 @@ export const isVisit = (search: string, place: Place, saved: string | null) => {
   if (offlineWorldIn(search)) return true;
   const code = codeIn(search);
   if (code?.length !== 5) return false;
-  return fromFriend(search) || !(place.mine || code === saved);
+  return fromFriend(search) || !(place.mine ?? (code === saved));
 };
 
 /** How long a line stays before the walk moves on: the old pace for a short one, longer for a long one. */

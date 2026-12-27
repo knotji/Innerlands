@@ -134,6 +134,7 @@ if (!process.env.WALK_URL) {
 console.log("headers");
 const head = await fetch(url).then((r) => r.headers);
 for (const name of ["content-security-policy", "strict-transport-security", "x-content-type-options", "x-frame-options", "referrer-policy"]) check(head.has(name), name);
+check(head.get("referrer-policy") === "no-referrer", "the address with answers stays out of count and asset request headers");
 check(await fetch(new URL("/api/health", url)).then((r) => r.json()).then((body) => body.ok === true, () => false), "/api/health answers");
 
 console.log("what a search engine reads");
@@ -350,6 +351,46 @@ await tap("กลับไปโลกของคุณ");
 check((await until("document.querySelector('h1.world')", 3000)) && (await world()) === "ภูเขาสูงและสายลมเย็น" && await page("return location.search === '?a=30103' && !document.querySelector('main .from')"), "the button opens the latest saved world as the visitor's own");
 await otherTab(mine);
 check((await world()) === "ภูเขาสูงและสายลมเย็น", "another save does not navigate away from the open world");
+
+for (const [code, next, mineAtEntry] of [[mine, "30103", true], [other, other, false]]) {
+  await at(`/?a=${code}`);
+  await tap("นั่งพักที่นี่");
+  await until("document.querySelector('button.line.rest')");
+  await otherTab(next);
+  await page("history.back()");
+  check(await until("document.querySelector('h1.world')") && await page(`return !!document.querySelector('dialog') === ${mineAtEntry} && !!document.querySelector('main .from') !== ${mineAtEntry}`),
+    `a bookmark stays ${mineAtEntry ? "your own" : "a visit"} when another tab saves a world during a rest`);
+}
+await otherTab(mine);
+
+if (!process.env.WALK_URL) {
+  console.log("a walk without a canvas or a working sound device");
+  const unavailable = await send("Page.addScriptToEvaluateOnNewDocument", {
+    source: `HTMLCanvasElement.prototype.getContext = () => null;
+      window.DynamicsCompressorNode = class { constructor() { throw Error("Audio node unavailable") } };`
+  });
+  await open();
+  await tap("เปิดเสียงธรรมชาติ");
+  check(await until("document.querySelector('.sound .note')?.textContent"), "a failed audio node leaves an explanation");
+  await tap("เริ่มเดิน");
+  check(await walk(0), "the entire walk works with a plain background and no sound");
+  await arrived();
+  // Advance the rest's own clock beyond the sixth round on the first tick.
+  await page(`const every = window.setInterval, now = performance.now.bind(performance);
+    window.restTicks = 0;
+    window.setInterval = (tick, ms, ...args) => ms !== 50 ? every(tick, ms, ...args) : every(() => {
+      window.restTicks++;
+      performance.now = () => now() + 65000;
+      try { tick(); } finally { delete performance.now; }
+    }, ms);`);
+  await tap("นั่งพักที่นี่");
+  check(await until("document.querySelector('.rest .say')?.textContent.includes('ไม่มีใครเร่ง')"), "the rest reaches its last line");
+  await wait(250);
+  check(await page("return window.restTicks === 1"), "the breathing timer stops on that line");
+  await page("document.querySelector('.rest')?.click()");
+  check(await until("document.querySelector('h1.world')"), "the visitor can still leave after the last breath");
+  await send("Page.removeScriptToEvaluateOnNewDocument", { identifier: unavailable.identifier });
+}
 
 console.log("small phone");
 await size(320, 568);

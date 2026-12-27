@@ -50,7 +50,15 @@ export class Ambience {
     } catch {
       /* older phones: the ringer switch decides */
     }
-    if (!this.context) this.build();
+    if (!this.context) {
+      try {
+        this.build();
+      } catch {
+        // The device may allow the context but refuse a node. Leave no half-built player for the next step.
+        this.dispose();
+        return false;
+      }
+    }
     const context = this.context!;
     await context.resume();
     // Turned off again, or left, while the browser was still waking up.
@@ -88,7 +96,7 @@ export class Ambience {
   dispose() {
     this.on = false;
     this.quiet();
-    void this.context?.close();
+    void this.context?.close().catch(() => {});
     this.context = null;
     this.layers.clear();
   }
